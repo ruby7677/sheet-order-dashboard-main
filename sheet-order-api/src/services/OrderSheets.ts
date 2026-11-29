@@ -10,7 +10,13 @@ export class OrderSheets extends GoogleSheetsService {
   const reader=r.body?.getReader();if(!reader)throw new OrderConflict(503,'SHEETS_UNAVAILABLE','訂單服務暫時無法讀取');const chunks:Uint8Array[]=[];let size=0;
   for(;;){const v=await reader.read();if(v.done)break;size+=v.value.byteLength;if(size>8388608){await reader.cancel();throw new OrderConflict(503,'SHEET_TOO_LARGE','訂單資料量超過安全範圍');}chunks.push(v.value);}
   const raw=new Uint8Array(size);let offset=0;for(const c of chunks){raw.set(c,offset);offset+=c.length;}
-  if(!r.ok)throw new OrderConflict(503,'SHEETS_UNAVAILABLE','Google 訂單服務暫時無法完成操作');return JSON.parse(new TextDecoder().decode(raw)) as T;
+  if(!r.ok){
+   console.error('sheets_http_error',r.status);
+   // Google rejects a 429 before applying it; the per-minute quota is shared by every admin read and write.
+   if(r.status===429)throw new OrderConflict(429,'SHEETS_RATE_LIMITED','Google 試算表每分鐘存取次數已達上限，請稍候約一分鐘再試');
+   throw new OrderConflict(503,'SHEETS_UNAVAILABLE','Google 訂單服務暫時無法完成操作');
+  }
+  return JSON.parse(new TextDecoder().decode(raw)) as T;
  }
  private async selectedId():Promise<number>{
   if(this.selectedSheetId!==undefined)return this.selectedSheetId;
@@ -63,13 +69,14 @@ export class OrderSheets extends GoogleSheetsService {
   const result=await this.api<{totalUpdatedRows?:number}>('/values:batchUpdateByDataFilter','POST',{valueInputOption:'RAW',data:[{dataFilter:await this.filter(id),majorDimension:'ROWS',values:[values]}],includeValuesInResponse:false});
   if(result.totalUpdatedRows!==1)throw new OrderConflict(409,'ORDER_METADATA_CONFLICT','寫入未能確認為唯一訂單，請先對帳');
  }
- /** Clear A:R by the UUID metadata filter, then verify the full row including manual notes H. */
- async clearOrder(id:string):Promise<void>{
-  const before=await this.locateForDelete(id);if(before.every(cell=>cell===''))return;
+ /** Clear A:R by the UUID metadata filter, then verify the full row including manual notes H. Returns the verified blank row. */
+ async clearOrder(id:string):Promise<OrderRow>{
+  const before=await this.locateForDelete(id);if(before.every(cell=>cell===''))return before;
   if(before[16]!==id)throw new OrderConflict(409,'ORDER_METADATA_CONFLICT','刪除列識別不符，停止清除');
   const result=await this.api<{totalUpdatedRows?:number}>('/values:batchUpdateByDataFilter','POST',{valueInputOption:'RAW',data:[{dataFilter:await this.filter(id),majorDimension:'ROWS',values:[Array(18).fill('')]}],includeValuesInResponse:false});
   if(result.totalUpdatedRows!==1)throw new OrderConflict(409,'ORDER_METADATA_CONFLICT','刪除清除結果需先對帳');
   const after=await this.locateForDelete(id);if(!after.every(cell=>cell===''))throw new OrderConflict(409,'ORDER_CLEAR_INCOMPLETE','訂單欄位未能全部清空，請人工核對');
+  return after;
  }
  /** After a delete is completed: remove the blank row so the Sheet keeps no gaps. Re-locates by UUID right before deleting and only deletes a row that is still fully blank. Returns false when nothing was removed. */
  async removeClearedRow(id:string):Promise<boolean>{

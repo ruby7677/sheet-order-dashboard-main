@@ -1,4 +1,4 @@
-import {mutateOrder,type MutationReceipt} from './orderMutations';
+import {mutateOrder,OrderMutationError,RATE_LIMIT_CODES,type MutationReceipt} from './orderMutations';
 import { quoteCsvText } from '@/utils/csvSecurity';
 import { parseCalendarDateKey } from '@/utils/deliveryPeriod';
 import { Order, OrderStats, OrderItem } from '@/types/order';
@@ -434,7 +434,38 @@ export const updateOrderItems = (id:string,items:OrderItem[],_quotedTotal:number
 export const deleteOrder = (id:string,revision?:string):Promise<MutationReceipt> => mutateOrder(id,revision,{kind:'delete'}).then(result=>{clearOrderCache();return result;});
 
 // 批次刪除訂單
-export const batchDeleteOrders = async (ids:string[],snapshots:Order[]=[]):Promise<BatchDeleteOrdersResponse> => {const results:BatchDeleteOrdersResponse['results']=[];for(const id of ids){try{const response=await deleteOrder(id,snapshots.find(o=>o.id===id)?.revision);results.push({id,success:true,message:response.warning||response.message||'已刪除'});}catch(error){results.push({id,success:false,message:error instanceof Error?error.message:'結果尚待確認'});}}clearOrderCache();return {success:true,results,totalDeleted:results.filter(r=>r.success).length,totalFailed:results.filter(r=>!r.success).length};};
+export interface BatchDeleteProgress {done:number;total:number;waitingSeconds?:number;}
+interface BatchDeleteOptions {onProgress?:(progress:BatchDeleteProgress)=>void;wait?:(ms:number)=>Promise<void>;}
+const RATE_LIMIT_WAIT_MS=60000,RATE_LIMIT_RETRIES=3;
+const sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
+/**
+ * Deletes one order at a time. Per-minute limits (ours and Google's) pause the batch and retry the same order,
+ * which is safe because nothing was applied or the held delete resumes with the same operation_id.
+ * Column N is renumbered once at the end instead of after every order.
+ */
+export const batchDeleteOrders = async (ids:string[],snapshots:Order[]=[],options:BatchDeleteOptions={}):Promise<BatchDeleteOrdersResponse> => {
+  const wait=options.wait??sleep,results:BatchDeleteOrdersResponse['results']=[];
+  for(const id of ids){
+    const snapshot=snapshots.find(o=>o.id===id);
+    options.onProgress?.({done:results.length,total:ids.length});
+    for(let attempt=0;;attempt++){
+      try{const response=await mutateOrder(id,snapshot?.revision,{kind:'delete'},{deferRenumber:true});results.push({id,orderNumber:snapshot?.orderNumber,success:true,message:response.warning||response.message||'已刪除'});break;}
+      catch(error){
+        if(error instanceof OrderMutationError&&RATE_LIMIT_CODES.includes(error.code||'')&&attempt<RATE_LIMIT_RETRIES){options.onProgress?.({done:results.length,total:ids.length,waitingSeconds:RATE_LIMIT_WAIT_MS/1000});await wait(RATE_LIMIT_WAIT_MS);continue;}
+        results.push({id,orderNumber:snapshot?.orderNumber,success:false,message:error instanceof Error?error.message:'結果尚待確認'});break;
+      }
+    }
+  }
+  options.onProgress?.({done:results.length,total:ids.length});
+  if(results.some(r=>r.success)){
+    // Best effort: a failure only leaves column N out of order until the next delete renumbers it.
+    for(let attempt=0;attempt<2;attempt++){
+      try{const res=await fetch('/api/orders/renumber',{method:'POST',credentials:'same-origin'});if(res.status!==429||attempt>0)break;}catch{break;}
+      options.onProgress?.({done:results.length,total:ids.length,waitingSeconds:RATE_LIMIT_WAIT_MS/1000});await wait(RATE_LIMIT_WAIT_MS);
+    }
+  }
+  clearOrderCache();return {success:true,results,totalDeleted:results.filter(r=>r.success).length,totalFailed:results.filter(r=>!r.success).length};
+};
 
 // 重複訂單檢測相關類型定義
 export interface DuplicateOrder {

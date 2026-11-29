@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import StatusBadge from './StatusBadge';
 import PaymentStatusBadge from './PaymentStatusBadge';
 import BatchDeleteConfirmDialog from './BatchDeleteConfirmDialog';
-import { fetchOrders, deleteOrder, batchUpdateOrderStatus, batchUpdateOrderPaymentStatus, batchDeleteOrders, clearOrderCache, isOrderDuplicate } from '@/services/orderService';
+import { fetchOrders, deleteOrder, batchUpdateOrderStatus, batchUpdateOrderPaymentStatus, batchDeleteOrders, clearOrderCache, isOrderDuplicate, type BatchDeleteProgress } from '@/services/orderService';
 import { Order, OrderItem } from '@/types/order';
 import { printOrders } from '@/utils/exportUtils';
 import { Trash, ChevronLeft, ChevronRight, Trash2, AlertTriangle } from 'lucide-react';
@@ -41,6 +41,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
   // 批次刪除相關狀態
   const [showBatchDeleteDialog, setShowBatchDeleteDialog] = useState(false);
   const [batchDeleting, setBatchDeleting] = useState(false);
+  const [batchDeleteProgress, setBatchDeleteProgress] = useState<BatchDeleteProgress | null>(null);
   // 分頁相關狀態
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -260,7 +261,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
 
     setBatchDeleting(true);
     try {
-      const result = await batchDeleteOrders(selected,allOrders);
+      const result = await batchDeleteOrders(selected,allOrders,{onProgress:setBatchDeleteProgress});
 
       // 處理結果
       const successCount = result.totalDeleted;
@@ -314,6 +315,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
       });
     } finally {
       setBatchDeleting(false);
+      setBatchDeleteProgress(null);
       setShowBatchDeleteDialog(false);
     }
   };
@@ -677,6 +679,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
         onConfirm={handleConfirmBatchDelete}
         orders={allOrders.filter(order => selected.includes(order.id))}
         isDeleting={batchDeleting}
+        progress={batchDeleteProgress}
       />
     </div>
   );

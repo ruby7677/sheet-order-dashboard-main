@@ -4,7 +4,7 @@ import {z}from 'zod';
 import {manualOrderInputSchema,manualGatewayResultSchema} from './services/ManualOrderContract';
 import {CacheService} from './services/CacheService';
 import {adminPolicy} from './security/adminPolicy';
-import {readOrders,mutateOrder,deleteBatch,pendingOrders,auditOrders,reconcileOrder} from './endpoints/orderManagement';
+import {readOrders,mutateOrder,deleteBatch,pendingOrders,auditOrders,reconcileOrder,renumberOrders} from './endpoints/orderManagement';
 import { CatalogService, CatalogError, visibleProducts } from './services/CatalogService';
 import { OrderConflict } from './services/OrderContract';
 import { parseOperationsPageQuery, safeOperationsPaginationError } from './services/OperationsPagination';
@@ -64,6 +64,7 @@ app.put('/api/orders/items',mutateOrder('items'));app.post('/api/update_order_it
 app.delete('/api/orders',mutateOrder('delete'));app.post('/api/delete_order.php',mutateOrder('delete'));
 app.delete('/api/orders/batch',deleteBatch);app.post('/api/batch_delete_orders.php',deleteBatch);
 app.post('/api/orders/pricing',mutateOrder('pricing'));
+app.post('/api/orders/renumber',renumberOrders);
 app.get('/api/orders/pending',pendingOrders);app.post('/api/orders/reconcile',reconcileOrder);
 app.get('/api/checkouts/pending',async c=>{
  let query;

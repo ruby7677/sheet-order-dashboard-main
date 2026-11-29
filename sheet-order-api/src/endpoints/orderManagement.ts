@@ -10,7 +10,7 @@ import type {SheetNameEnv} from '../services/SheetNames';
 interface Bindings extends SheetNameEnv {CATALOG_DB:D1Database;GOOGLE_SERVICE_ACCOUNT_KEY?:string;GOOGLE_SHEET_ID?:string;ORDER_WRITE_READY?:string;}
 type C=Context<{Bindings:Bindings}>;
 function service(c:C){if(!c.env.GOOGLE_SERVICE_ACCOUNT_KEY||!c.env.GOOGLE_SHEET_ID)throw new OrderConflict(503,'ORDER_CONFIG_MISSING','訂單資料服務尚未配置');return new OrderWriteService(c.env.CATALOG_DB,new OrderSheets(c.env.GOOGLE_SERVICE_ACCOUNT_KEY,c.env.GOOGLE_SHEET_ID,getOrderSheetName(c.env)));}
-function fail(c:C,e:unknown){return c.json({success:false,code:e instanceof OrderConflict?e.code:'ORDER_SERVICE_UNAVAILABLE',message:e instanceof OrderConflict?e.message:'訂單服務暫時無法完成，請重新載入確認'},e instanceof OrderConflict?e.status as 400|403|404|409|413|503:503);}
+function fail(c:C,e:unknown){return c.json({success:false,code:e instanceof OrderConflict?e.code:'ORDER_SERVICE_UNAVAILABLE',message:e instanceof OrderConflict?e.message:'訂單服務暫時無法完成，請重新載入確認'},e instanceof OrderConflict?e.status as 400|403|404|409|413|429|503:503);}
 export async function readOrders(c:C){
  try{
   if(!c.env.GOOGLE_SERVICE_ACCOUNT_KEY||!c.env.GOOGLE_SHEET_ID)throw new OrderConflict(503,'ORDER_CONFIG_MISSING','訂單資料服務尚未配置');
@@ -36,8 +36,13 @@ export async function readOrders(c:C){
  }catch(e){return fail(c,e);}
 }
 export function mutateOrder(kind:'status'|'payment'|'items'|'delete'|'pricing'){
- return async(c:C)=>{try{if(c.env.ORDER_WRITE_READY!=='1')throw new OrderConflict(503,'ORDER_MIGRATION_PENDING','訂單識別遷移尚待驗證，暫停管理修改');const raw=await c.req.json<Record<string,unknown>>();const result=await service(c).mutate({...raw,kind},c.get('admin').email);return c.json(result);}catch(e){return fail(c,e);}};
+ return async(c:C)=>{try{if(c.env.ORDER_WRITE_READY!=='1')throw new OrderConflict(503,'ORDER_MIGRATION_PENDING','訂單識別遷移尚待驗證，暫停管理修改');const raw=await c.req.json<Record<string,unknown>>();const deferRenumber=kind==='delete'&&c.req.query('defer_renumber')==='1';const result=await service(c).mutate({...raw,kind},c.get('admin').email,{deferRenumber});return c.json(result);}catch(e){return fail(c,e);}};
 }
+/** Called once after a batch of deletes that each passed defer_renumber=1. */
+export async function renumberOrders(c:C){try{
+ if(c.env.ORDER_WRITE_READY!=='1')throw new OrderConflict(503,'ORDER_MIGRATION_PENDING','訂單識別遷移尚待驗證，暫停管理修改');
+ return c.json({success:true,updated:await service(c).renumber()});
+}catch(e){return fail(c,e);}}
 export async function deleteBatch(c:C){try{
  if(c.env.ORDER_WRITE_READY!=='1')throw new OrderConflict(503,'ORDER_MIGRATION_PENDING','訂單識別遷移尚待驗證');
  const parsed=z.object({orders:z.array(z.object({id:uuid,expected_revision:z.string().regex(/^[a-f0-9]{64}$/),operation_id:uuid}).strict()).min(1).max(10)}).strict().safeParse(await c.req.json());if(!parsed.success)throw new OrderConflict(400,'INVALID_BATCH','批次操作須包含版本與唯一識別，每批最多十筆');if(new Set(parsed.data.orders.map(x=>x.id)).size!==parsed.data.orders.length)throw new OrderConflict(400,'DUPLICATE_ORDER','批次訂單不得重複');

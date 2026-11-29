@@ -14,6 +14,8 @@ interface BatchDeleteConfirmDialogProps {
   orders: Order[];
   /** 是否正在處理刪除 */
   isDeleting: boolean;
+  /** 刪除進度；遇到每分鐘次數上限時會暫停等待 */
+  progress?: {done:number;total:number;waitingSeconds?:number} | null;
 }
 
 /**
@@ -25,7 +27,8 @@ const BatchDeleteConfirmDialog: React.FC<BatchDeleteConfirmDialogProps> = ({
   onClose,
   onConfirm,
   orders,
-  isDeleting
+  isDeleting,
+  progress
 }) => {
   if (!isOpen) {return null;}
 
@@ -118,6 +121,12 @@ const BatchDeleteConfirmDialog: React.FC<BatchDeleteConfirmDialogProps> = ({
 
         {/* 按鈕區域 */}
         <div className="flex items-center justify-end gap-3 p-6 border-t bg-gray-50">
+          {isDeleting && progress && (
+            <p className="mr-auto text-sm text-gray-600" aria-live="polite">
+              已處理 {progress.done} / {progress.total} 筆
+              {progress.waitingSeconds ? `，已達每分鐘次數上限，約 ${progress.waitingSeconds} 秒後自動繼續，請勿關閉頁面` : ''}
+            </p>
+          )}
           <Button
             variant="outline"
             onClick={onClose}

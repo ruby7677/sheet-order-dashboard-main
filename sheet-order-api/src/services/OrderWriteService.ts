@@ -5,11 +5,13 @@ import {MAX_OPERATIONS_SNAPSHOT_BYTES,MAX_OPERATIONS_SNAPSHOT_ROWS,paginateOpera
 import type {OperationsPage} from './OperationsPagination';
 interface Operation {id:string;order_id:string;expected_hash:string;fingerprint:string;actor:string;kind:string;before_fields:string;after_fields:string;phase:string;result:string;created_at:string;}
 interface Plan {fields:Record<number,string|number>;next:InventoryProof;delta:Record<string,number>;after_hash:string;warning?:string;reason?:string;}
-export interface OrderStore {locate(id:string):Promise<string[]>;locateForDelete?(id:string):Promise<string[]>;clearOrder?(id:string):Promise<void>;removeClearedRow?(id:string):Promise<boolean>;renumberOrders?():Promise<number>;write(id:string,fields:Record<number,string|number>):Promise<void>;rows():Promise<string[][]>; }
+export interface OrderStore {locate(id:string):Promise<string[]>;locateForDelete?(id:string):Promise<string[]>;clearOrder?(id:string):Promise<string[]|void>;removeClearedRow?(id:string):Promise<boolean>;renumberOrders?():Promise<number>;write(id:string,fields:Record<number,string|number>):Promise<void>;rows():Promise<string[][]>; }
 const now=()=>new Date().toISOString();
 const aliases:Record<string,string>={radish:'原味蘿蔔糕',taro:'芋頭粿',hongkong:'台式鹹蘿蔔糕'};
 const blankRow=(row:string[])=>row.length===18&&row.every(cell=>cell==='');
 const hasInventoryDelta=(delta:Record<string,number>)=>Object.values(delta).some(value=>value!==0);
+/** A Google quota rejection mid-delete applied nothing for that call; the operation stays pending and the same operation_id resumes it safely. */
+const quotaHeld=(e:unknown)=>e instanceof OrderConflict&&e.code==='SHEETS_RATE_LIMITED'?new OrderConflict(429,'SHEETS_RATE_LIMITED','Google 試算表每分鐘存取次數已達上限；此刪除已保留，請稍候約一分鐘後以同一操作重試'):null;
 const deleteStockReview=()=>new OrderConflict(409,'DELETE_PLAN_NEEDS_MANUAL_STOCK_REVIEW','舊刪除操作含庫存回補計畫，已停止自動重試；請人工核對庫存與訂單。');
 function assertStoredItemStructure(value:string,expected:ReturnType<typeof pricedItems>):void{
  const actual=sheetItems(value);
@@ -64,7 +66,8 @@ export class OrderWriteService {
   const updated=input.kind==='delete'?Array(18).fill('') as string[]:rowCells(row);for(const [col,v]of Object.entries(fields))updated[Number(col)]=String(v);
   return {fields,next,delta,after_hash:await rowRevision(updated),warning,...(input.kind==='pricing'?{reason:input.reason}: {})};
  }
- async mutate(raw:unknown,actor:string):Promise<Record<string,unknown>>{
+ /** deferRenumber: a batch delete renumbers column N once at the end through renumber(), saving a full Sheet read per order. */
+ async mutate(raw:unknown,actor:string,options:{deferRenumber?:boolean}={}):Promise<Record<string,unknown>>{
   const parsed=mutation.safeParse(raw);if(!parsed.success)throw new OrderConflict(400,'INVALID_ORDER_MUTATION','操作格式錯誤，請重新載入並確認欄位');const input=parsed.data;
   const fingerprint=await rowRevision([JSON.stringify(input)]);
   if(input.kind==='delete'&&(!this.sheets.locateForDelete||!this.sheets.clearOrder))throw new OrderConflict(503,'ORDER_DELETE_UNAVAILABLE','訂單清除功能尚未配置，沒有變更資料或庫存。');
@@ -96,16 +99,16 @@ export class OrderWriteService {
    if(op.kind==='delete'){
     if(hasInventoryDelta(plan.delta))throw deleteStockReview();
     try{row=rowCells(await this.sheets.locateForDelete!(input.id));}
-    catch{await this.setPhase(op.id,'pending');throw new OrderConflict(409,'ORDER_RECONCILIATION_REQUIRED','無法唯一定位刪除訂單，操作保留待人工核對；不會改動庫存');}
+    catch(e){await this.setPhase(op.id,'pending');throw quotaHeld(e)??new OrderConflict(409,'ORDER_RECONCILIATION_REQUIRED','無法唯一定位刪除訂單，操作保留待人工核對；不會改動庫存');}
     if(!blankRow(row)){
      if(row[16]!==input.id||await rowRevision(row)!==op.expected_hash)throw new OrderConflict(409,'ORDER_RECONCILIATION_REQUIRED','刪除列已有差異，停止清除並保留操作待人工核對');
      await this.setPhase(op.id,'sheet_submitting');
      try{
-      await this.sheets.clearOrder!(input.id);row=rowCells(await this.sheets.locateForDelete!(input.id));
+      const cleared=await this.sheets.clearOrder!(input.id);row=rowCells(cleared??await this.sheets.locateForDelete!(input.id));
       if(!blankRow(row))throw new Error('Delete verification mismatch');
-     }catch{await this.setPhase(op.id,'pending');throw new OrderConflict(409,'ORDER_RECONCILIATION_REQUIRED','訂單清除結果尚待確認；請保留操作並對帳，不會回補庫存');}
+     }catch(e){await this.setPhase(op.id,'pending');throw quotaHeld(e)??new OrderConflict(409,'ORDER_RECONCILIATION_REQUIRED','訂單清除結果尚待確認；請保留操作並對帳，不會回補庫存');}
     }
-    const done=await this.finish(op,plan,row,actor,'');await this.dropClearedRow(input.id);return done;
+    const done=await this.finish(op,plan,row,actor,'');await this.dropClearedRow(input.id,options.deferRenumber);return done;
    }
    if(!op)throw new OrderConflict(503,'ORDER_OPERATION_RESULT_UNKNOWN','訂單操作結果尚待確認；請保留本次操作識別並重試');
    if(!row.length)row=rowCells(await this.sheets.locate(input.id));
@@ -122,13 +125,18 @@ export class OrderWriteService {
   });
  }
  /** Best effort after the delete is already completed: a failure only leaves a blank row, never changes the result. */
- private async dropClearedRow(id:string):Promise<void>{
+ private async dropClearedRow(id:string,deferRenumber=false):Promise<void>{
   if(!this.sheets.removeClearedRow)return;
   let removed=false;
   try{removed=await this.sheets.removeClearedRow(id);}catch{console.error('order_blank_row_removal_failed');}
-  // Renumbering changes column N, which is part of the row revision, so it waits while any operation is unresolved. The next delete renumbers the whole column again.
-  if(!removed||!this.sheets.renumberOrders)return;
-  try{if(await this.db.prepare("SELECT id FROM order_operations WHERE phase IN ('prepared','sheet_submitting','pending') LIMIT 1").first())return;await this.sheets.renumberOrders();}catch{console.error('order_renumber_failed');}
+  // Column N is excluded from the row revision, so renumbering never makes another order or pending operation stale.
+  if(!removed||deferRenumber)return;
+  try{await this.renumber();}catch{console.error('order_renumber_failed');}
+ }
+ /** Rewrite column N as continuous row numbers. Returns how many cells changed. */
+ async renumber():Promise<number>{
+  if(!this.sheets.renumberOrders)return 0;
+  return this.sheets.renumberOrders();
  }
  private async finish(op:Operation,plan:Plan,row:string[],actor:string,reason:string):Promise<Record<string,unknown>>{
   if(op.kind==='delete'&&!blankRow(row))throw new OrderConflict(409,'ORDER_RECONCILIATION_REQUIRED','刪除列尚未完全清空，停止結案與庫存處理');
