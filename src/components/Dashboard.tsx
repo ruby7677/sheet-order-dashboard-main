@@ -3,13 +3,15 @@ import React, { useState, useEffect } from 'react';
 import StatCard from './StatCard';
 import { fetchOrderStats, clearOrderCache } from '@/services/orderService';
 import { OrderStats } from '@/types/order';
+import { FilterCriteria } from '@/types/filters';
 
 interface DashboardProps {
   refreshTrigger?: number; // 用於觸發重新載入的計數器
   compact?: boolean; // 緊湊模式，不顯示外層容器
+  filters?: FilterCriteria; // 與訂單列表相同的篩選條件，統計只計算符合者
 }
 
-const Dashboard: React.FC<DashboardProps> = ({ refreshTrigger = 0, compact = false }) => {
+const Dashboard: React.FC<DashboardProps> = ({ refreshTrigger = 0, compact = false, filters }) => {
   const [stats, setStats] = useState<OrderStats>({
     total: 0,
     pending: 0,
@@ -29,33 +31,39 @@ const Dashboard: React.FC<DashboardProps> = ({ refreshTrigger = 0, compact = fal
   const [hasLoadedStats, setHasLoadedStats] = useState(false);
 
   // 載入統計數據
-  const loadStats = async (immediate = false) => {
+  const loadStats = async (immediate: boolean, isStale: () => boolean) => {
     setLoading(true);
     setLoadError('');
 
     // 如果需要立即更新，則不延遲
     if (!immediate) {
-      // 添加短暫延遲，避免過於頻繁的 API 請求
+      // 添加短暫延遲，避免過於頻繁的 API 請求（也兼作篩選輸入的防抖）
       await new Promise(resolve => setTimeout(resolve, 500));
+      if (isStale()) return;
     }
 
     try {
       // 清除快取，確保獲取最新數據
       clearOrderCache();
-      const data = await fetchOrderStats();
+      const data = await fetchOrderStats(filters);
+      if (isStale()) return;
       setStats(data);
       setHasLoadedStats(true);
     } catch (error) {
+      if (isStale()) return;
       setLoadError(error instanceof Error ? error.message : '訂單統計目前無法讀取，請重新載入。');
     } finally {
-      setLoading(false);
+      if (!isStale()) setLoading(false);
     }
   };
 
-  // 初次載入和 refreshTrigger 變化時重新載入數據
+  // 初次載入、refreshTrigger 或篩選條件變化時重新載入；過期的請求結果直接丟棄
+  const filtersKey = JSON.stringify(filters ?? {});
   useEffect(() => {
-    loadStats(refreshTrigger > 0);
-  }, [refreshTrigger]);
+    let stale = false;
+    void loadStats(refreshTrigger > 0, () => stale);
+    return () => { stale = true; };
+  }, [refreshTrigger, filtersKey]);
 
   // 格式化金額顯示
   const formatAmount = (amount: number): string => {

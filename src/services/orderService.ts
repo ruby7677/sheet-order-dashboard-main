@@ -368,8 +368,8 @@ export const clearOrderCache = () => {
   orderCache = null;
 };
 
-export const fetchOrderStats = async (): Promise<OrderStats> => {
-  const orders = await fetchOrders();
+export const fetchOrderStats = async (filters?: Parameters<typeof fetchOrders>[0]): Promise<OrderStats> => {
+  const orders = await fetchOrders(filters);
 
   // 計算未收費訂單數量（款項狀態為空、未收費或未全款）
   const unpaidOrders = orders.filter(order =>

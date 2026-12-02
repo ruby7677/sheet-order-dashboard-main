@@ -431,7 +431,7 @@ const Index: React.FC<{initialMode?:'orders'|'manual'}> = ({initialMode='orders'
 
             {/* 整合式控制面板 */}
             <CompactControlPanel
-              statsComponent={<Dashboard refreshTrigger={dashboardRefreshTrigger} compact={true} />}
+              statsComponent={<Dashboard refreshTrigger={dashboardRefreshTrigger} filters={filters} compact={true} />}
               filtersComponent={<OrderFilters ref={orderFiltersRef} onFilterChange={handleFilterChange} />}
               onResetFilters={handleResetOrderFilters}
               actionButtons={
