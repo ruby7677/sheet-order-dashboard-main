@@ -16,6 +16,7 @@ export const checkoutMutationSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('confirm_stock'), order_id: z.string().uuid(), reason: z.string().trim().min(3).max(300) }).strict(),
   z.object({ action: z.literal('retry_budget_sms'), order_id: z.string().uuid(), reason: z.string().trim().min(3).max(300) }).strict(),
   z.object({ action: z.literal('close_missing_primary'), order_id: z.string().uuid(), reason: z.string().trim().min(3).max(300) }).strict(),
+  z.object({ action: z.literal('close_sms_unresolved'), order_id: z.string().uuid(), reason: z.string().trim().min(3).max(300) }).strict(),
 ]);
 export const checkoutRequestSchema = z.union([checkoutListSchema, checkoutListPageSchema, checkoutMutationSchema, manualCheckoutSchema, checkoutStoreSchema, checkoutManualStatusSchema]);
 export type CheckoutGatewayRequest = z.infer<typeof checkoutRequestSchema>;

@@ -431,7 +431,7 @@ export default function OrderOperationsPage() {
                 {item.sms_state === 'budget_skipped'
                   ? '簡訊因額度限制略過。'
                   : item.sms_state === 'uncertain' || item.sms_state === 'attempting'
-                    ? '簡訊結果不明，請核對供應商紀錄；不提供盲目重寄。'
+                    ? '簡訊結果不明，請核對供應商紀錄；不提供盲目重寄，核對供應商紀錄或聯絡顧客後可結案。'
                     : ''}
               </p>
             )}
@@ -458,6 +458,11 @@ export default function OrderOperationsPage() {
                   {item.sms_state === 'budget_skipped' && (
                     <Button disabled={busy} onClick={() => void act('/api/checkouts/reconcile', { order_id: item.order_id, action: 'retry_budget_sms' }, item.order_id)}>
                       額度允許後送出簡訊
+                    </Button>
+                  )}
+                  {item.phase === 'order_written' && ['uncertain', 'attempting', 'not_attempted'].includes(item.sms_state) && (
+                    <Button variant="outline" disabled={busy} onClick={() => void act('/api/checkouts/reconcile', { order_id: item.order_id, action: 'close_sms_unresolved' }, item.order_id)}>
+                      已核對簡訊紀錄並結案
                     </Button>
                   )}
                 </>
