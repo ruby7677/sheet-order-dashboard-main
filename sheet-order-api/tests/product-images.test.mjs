@@ -9,10 +9,10 @@ const esbuild = createRequire(new URL('../node_modules/wrangler/package.json', i
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'lopokao-product-image-test-'));
 try {
   const entry = path.join(temp, 'entry.ts');
-  fs.writeFileSync(entry, `export {default as app} from ${JSON.stringify(path.join(project, 'src/index.ts'))};export {isWebp,productImageFileName} from ${JSON.stringify(path.join(project, 'src/services/ProductImageService.ts'))};`);
+  fs.writeFileSync(entry, `export {default as app} from ${JSON.stringify(path.join(project, 'src/index.ts'))};export {isWebp,productImageFileName,productImageKeyFromUrl,pruneOrphanProductImages,ORPHAN_IMAGE_GRACE_MS} from ${JSON.stringify(path.join(project, 'src/services/ProductImageService.ts'))};`);
   const out = path.join(temp, 'bundle.mjs');
   await esbuild.build({ entryPoints: [entry], outfile: out, bundle: true, platform: 'browser', format: 'esm', nodePaths: [path.join(project, 'node_modules')] });
-  const { app, isWebp, productImageFileName } = await import(pathToFileURL(out).href);
+  const { app, isWebp, productImageFileName, productImageKeyFromUrl, pruneOrphanProductImages, ORPHAN_IMAGE_GRACE_MS } = await import(pathToFileURL(out).href);
 
   const webp = (fourcc = 'VP8 ', size = 64) => { const b = new Uint8Array(size); b.set([...'RIFF'].map(c => c.charCodeAt(0)), 0); b.set([...'WEBP'].map(c => c.charCodeAt(0)), 8); b.set([...fourcc].map(c => c.charCodeAt(0)), 12); return b; };
   for (const f of ['VP8 ', 'VP8L', 'VP8X']) assert.equal(isWebp(webp(f)), true, f);
@@ -58,7 +58,49 @@ try {
   assert.match(puts[0].key, /^products\/prod_01-A-\d{13}\.webp$/);
   assert.equal(puts[0].opts.httpMetadata.contentType, 'image/webp');
   assert.equal(result.url, 'https://img.example.invalid/media/' + puts[0].key);
-  console.log('PASS: product image WebP validation, auth, size/type/id guards, R2 key and URL.');
+
+  // Orphan image key parsing & grace-period pruning.
+  assert.equal(productImageKeyFromUrl('https://img.example.invalid/media/products/p1-1700000000000.webp', 'https://img.example.invalid/'), 'products/p1-1700000000000.webp');
+  assert.equal(productImageKeyFromUrl('/media/products/p1-1700000000000.webp', 'https://img.example.invalid'), 'products/p1-1700000000000.webp');
+  assert.equal(productImageKeyFromUrl('https://evil.invalid/media/products/p1-1700000000000.webp', 'https://img.example.invalid'), null);
+  assert.equal(productImageKeyFromUrl('https://img.example.invalid/media/products/manual.png', 'https://img.example.invalid'), null);
+  assert.equal(productImageKeyFromUrl('https://img.example.invalid/media/products/p1-1700000000000.webp', 'http://img.example.invalid'), null);
+
+  const nowMs = 1_700_000_000_000;
+  const oldDate = new Date(nowMs - ORPHAN_IMAGE_GRACE_MS - 1);
+  const freshDate = new Date(nowMs - 10_000);
+  const deletedBatches = [];
+  const mockBucket = {
+    list: async ({ cursor } = {}) => cursor === 'p2'
+      ? { objects: [{ key: 'products/old2-1700000000002.webp', uploaded: oldDate }, { key: 'products/manual.png', uploaded: oldDate }], truncated: false }
+      : { objects: [{ key: 'products/keep-1700000000000.webp', uploaded: oldDate }, { key: 'products/fresh-1700000000001.webp', uploaded: freshDate }, { key: 'products/old1-1700000000003.webp', uploaded: oldDate }], truncated: true, cursor: 'p2' },
+    delete: async (keys) => { deletedBatches.push(keys); },
+  };
+  const pruned = await pruneOrphanProductImages(mockBucket, [{ image: 'https://img.example.invalid/media/products/keep-1700000000000.webp' }], 'https://img.example.invalid', nowMs);
+  assert.deepEqual(pruned, ['products/old1-1700000000003.webp', 'products/old2-1700000000002.webp']);
+  assert.deepEqual(deletedBatches, [['products/old1-1700000000003.webp', 'products/old2-1700000000002.webp']]);
+  assert.deepEqual(await pruneOrphanProductImages(mockBucket, [], 'http://img.example.invalid', nowMs), []);
+
+  // Route best-effort: PUT /api/settings/products/:id still returns 200 if R2 list fails.
+  const savePayload = JSON.stringify({ products: [{ id: 'p1', name: 'Item', price: 100, stock_quantity: 5, stock_status: 'available', is_active: true }], delivery: {} });
+  const saveEnv = {
+    ...env,
+    PRODUCT_IMAGES: { put: async () => {}, list: async () => { throw new Error('r2 list failed'); }, delete: async () => {} },
+    CATALOG_DB: {
+      prepare: (sql) => {
+        const first = async () => sql.includes('admin_request_limits') ? { count: 1 } : { revision: 1, payload: savePayload, write_ready: 1 };
+        return { first, bind: () => ({ first }) };
+      },
+      batch: async () => [],
+    },
+  };
+  const saveRes = await app.request('https://admin-api.internal/api/settings/products/p1', {
+    method: 'PUT',
+    headers: { Origin: 'https://dashboard.example.invalid', 'Cf-Access-Jwt-Assertion': token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ product: { name: 'Item', price: 100, stock_quantity: 5, stock_status: 'available', is_active: true }, expected_revision: 1 }),
+  }, saveEnv);
+  assert.equal(saveRes.status, 200, await saveRes.text());
+  console.log('PASS: product image WebP validation, auth, size/type/id guards, R2 key, URL and orphan pruning.');
 } finally {
   if (path.resolve(temp).startsWith(path.resolve(os.tmpdir()) + path.sep) && path.basename(temp).startsWith('lopokao-product-image-test-')) fs.rmSync(temp, { recursive: true, force: true });
 }

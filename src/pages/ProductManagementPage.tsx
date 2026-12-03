@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -59,7 +59,7 @@ const ProductManagementPage: React.FC = () => {
   const [formData, setFormData] = useState<Partial<Product>>({});
 
   // 載入商品資料
-  const loadProducts = async () => {
+  const loadProducts = useCallback(async () => {
     try {
       setLoading(true);
       const result = await listSettingsProducts();
@@ -74,11 +74,11 @@ const ProductManagementPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [toast]);
 
   useEffect(() => {
     loadProducts();
-  }, []);
+  }, [loadProducts]);
 
   // 開啟新增模態框
   const handleAdd = () => {
