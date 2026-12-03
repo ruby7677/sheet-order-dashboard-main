@@ -55,6 +55,12 @@ export async function saveSettingsProduct(p:Partial<SettingsProduct>,expected:nu
   const product={id:p.product_id,name:p.name,price:p.price,weight:String(p.weight??''),unit:p.unit,description:p.description||'',detailed_description:p.detailed_description||'',ingredients:(p.ingredients||'').split('、').map(s=>s.trim()).filter(Boolean),image:p.image_url||'',is_vegetarian:p.is_vegetarian||false,shipping_note:p.shipping_note||'',sort_order:p.sort_order||0,stock_quantity:p.stock_quantity,is_active:p.is_active!==false,stock_status:p.stock_status==='out_of_stock'?'sold_out':p.stock_status==='low_stock'?'limited':'available',category:p.category||''};
   await write(create?'/settings/products':'/settings/products/'+encodeURIComponent(String(p.product_id)),create?'POST':'PUT',{product,expected_revision:expected});
 }
+export async function uploadProductImage(productId:string,image:Blob):Promise<string>{
+  const response=await adminFetch('/api/product-images/'+encodeURIComponent(productId),{method:'POST',headers:{'Content-Type':'image/webp'},body:image});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.success||typeof result.url!=='string')throw new Error(result.message||'圖片上傳失敗');
+  return result.url;
+}
 export async function deleteSettingsProduct(id:string,expected:number):Promise<void>{await write('/settings/products/'+encodeURIComponent(id),'DELETE',{expected_revision:expected});}
 export async function updateSettingsStock(id:string,status:StockStatus,quantity:number,expected:number):Promise<void>{await write('/settings/products/'+encodeURIComponent(id),'PUT',{product:{stock_status:status==='out_of_stock'?'sold_out':status==='low_stock'?'limited':'available',stock_quantity:quantity},expected_revision:expected});}
 export async function saveDeliverySetting(settings:unknown,expected:number):Promise<void>{await write('/settings/delivery','PUT',{settings,expected_revision:expected});}

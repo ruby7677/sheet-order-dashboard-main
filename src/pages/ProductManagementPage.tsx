@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { listSettingsProducts, saveSettingsProduct, deleteSettingsProduct, updateSettingsStock } from '@/services/settingsApi';
+import { ProductImageField } from '@/components/ProductImageField';
 import { getStockStatusLabel, getStockStatusVariant, STOCK_STATUS_OPTIONS, type StockStatus } from '@/utils/stockStatusUtils';
 
 interface Product {
@@ -428,16 +429,11 @@ const ProductManagementPage: React.FC = () => {
               />
             </div>
             
-            <div>
-              <Label htmlFor="image_url">圖片 URL</Label>
-              <Input
-                id="image_url"
-                type="url"
-                value={formData.image_url || ''}
-                onChange={(e) => setFormData({ ...formData, image_url: e.target.value })}
-                placeholder="https://example.com/image.jpg"
-              />
-            </div>
+            <ProductImageField
+              productId={editingProduct?.product_id || formData.product_id || ''}
+              value={formData.image_url || ''}
+              onChange={(url) => setFormData((current) => ({ ...current, image_url: url }))}
+            />
             
             <div className="flex items-center space-x-4">
               <div className="flex items-center space-x-2">

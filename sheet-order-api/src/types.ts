@@ -78,6 +78,8 @@ export interface Env {
   PRODUCTION_SHEET_ID?: string;
 
 	CACHE_KV: KVNamespace;
+	PRODUCT_IMAGES?: R2Bucket;
+	PRODUCT_IMAGE_BASE?: string;
 	GOOGLE_SHEET_ID?: string;
 	GOOGLE_SERVICE_ACCOUNT_KEY?: string;
 	APP_ENV?: string;

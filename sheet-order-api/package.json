@@ -11,6 +11,7 @@
     "test:security": "node tests/security.test.mjs",
     "test:security-next": "node --test tests/security-next-api.test.mjs tests/security-next-error-redaction.test.mjs tests/dashboard-calendar.test.mjs tests/order-sheet-scope.test.mjs",
     "test:catalog": "node tests/catalog.test.mjs",
+    "test:product-images": "node tests/product-images.test.mjs",
     "deploy:catalog": "wrangler deploy --config wrangler.catalog.jsonc --env production"
   },
   "dependencies": {

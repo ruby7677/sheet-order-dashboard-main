@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+const project = fileURLToPath(new URL('../', import.meta.url));
+const esbuild = createRequire(new URL('../node_modules/wrangler/package.json', import.meta.url))('esbuild');
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'lopokao-product-image-test-'));
+try {
+  const entry = path.join(temp, 'entry.ts');
+  fs.writeFileSync(entry, `export {default as app} from ${JSON.stringify(path.join(project, 'src/index.ts'))};export {isWebp,productImageFileName} from ${JSON.stringify(path.join(project, 'src/services/ProductImageService.ts'))};`);
+  const out = path.join(temp, 'bundle.mjs');
+  await esbuild.build({ entryPoints: [entry], outfile: out, bundle: true, platform: 'browser', format: 'esm', nodePaths: [path.join(project, 'node_modules')] });
+  const { app, isWebp, productImageFileName } = await import(pathToFileURL(out).href);
+
+  const webp = (fourcc = 'VP8 ', size = 64) => { const b = new Uint8Array(size); b.set([...'RIFF'].map(c => c.charCodeAt(0)), 0); b.set([...'WEBP'].map(c => c.charCodeAt(0)), 8); b.set([...fourcc].map(c => c.charCodeAt(0)), 12); return b; };
+  for (const f of ['VP8 ', 'VP8L', 'VP8X']) assert.equal(isWebp(webp(f)), true, f);
+  assert.equal(isWebp(Uint8Array.from([0x89, 0x50, 0x4e, 0x47, ...new Array(40).fill(0)])), false, 'PNG');
+  assert.equal(isWebp(new TextEncoder().encode('<!doctype html><html><body>hello world</body></html>')), false, 'HTML');
+  assert.equal(isWebp(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>')), false, 'SVG');
+  assert.equal(isWebp(webp('VP8 ', 2 * 1024 * 1024 + 1)), false, 'over 2MB');
+  assert.equal(isWebp(webp('VP8 ', 2 * 1024 * 1024)), true, 'exactly 2MB');
+  assert.equal(isWebp(webp('VP8 ', 16)), false, 'too short');
+  assert.equal(isWebp(webp('XXXX')), false, 'bad fourcc');
+  assert.match(productImageFileName('abc_1', 1700000000000), /^abc_1-\d{13}\.webp$/);
+
+  // Route tests with a real signed Access token, as in security.test.mjs.
+  const keys = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const jwk = await crypto.subtle.exportKey('jwk', keys.publicKey); jwk.kid = 'img-key';
+  const puts = [];
+  const env = { APP_ENV: 'production', ACCESS_TEAM_DOMAIN: 'img-test.cloudflareaccess.com', ACCESS_AUDIENCE: 'img-audience', ADMIN_EMAILS: 'admin@example.invalid', ADMIN_WRITE_EMAILS: 'admin@example.invalid', ALLOWED_ORIGINS: 'https://dashboard.example.invalid',
+    PRODUCT_IMAGE_BASE: 'https://img.example.invalid', PRODUCT_IMAGES: { put: async (key, body, opts) => { puts.push({ key, size: body.byteLength, opts }); } },
+    CATALOG_DB: { prepare: () => ({ bind: () => ({ first: async () => ({ count: 1 }) }) }) } };
+  globalThis.fetch = async url => { if (String(url) === 'https://img-test.cloudflareaccess.com/cdn-cgi/access/certs') return Response.json({ keys: [jwk] }); throw new Error('Unexpected external request'); };
+  const now = Math.floor(Date.now() / 1000), enc = x => Buffer.from(JSON.stringify(x)).toString('base64url');
+  const input = `${enc({ alg: 'RS256', kid: 'img-key' })}.${enc({ sub: 'a', email: 'admin@example.invalid', iss: 'https://img-test.cloudflareaccess.com', aud: ['img-audience'], iat: now, exp: now + 600 })}`;
+  const token = `${input}.${Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, new TextEncoder().encode(input))).toString('base64url')}`;
+  const post = (id, body, type = 'image/webp', e = env) => app.request('https://admin-api.internal/api/product-images/' + id, { method: 'POST', headers: { Origin: 'https://dashboard.example.invalid', 'Cf-Access-Jwt-Assertion': token, 'Content-Type': type }, body }, e);
+
+  assert.equal((await app.request('https://admin-api.internal/api/product-images/p1', { method: 'POST', headers: { Origin: 'https://dashboard.example.invalid', 'Content-Type': 'image/webp' }, body: webp() }, env)).status, 401, 'requires admin');
+  assert.equal((await post('p1', webp(), 'image/png')).status, 415);
+  assert.equal((await post('p1', webp(), 'image/webp; charset=binary')).status, 200, 'content-type parameters allowed');
+  puts.length = 0;
+  for (const id of ['..', 'a..b', 'a%2Fb', 'a.b', 'x'.repeat(65)]) assert.ok([400, 404].includes((await post(id, webp())).status), id);
+  assert.ok([400, 404].includes((await post('a/b', webp())).status));
+  assert.equal((await post('p1', new TextEncoder().encode('<html>not an image at all</html>'))).status, 400);
+  assert.equal((await post('p1', webp('VP8 ', 2 * 1024 * 1024 + 1))).status, 413);
+  assert.equal((await post('p1', webp(), 'image/webp', { ...env, PRODUCT_IMAGES: undefined })).status, 503);
+  assert.equal((await post('p1', webp(), 'image/webp', { ...env, PRODUCT_IMAGE_BASE: undefined })).status, 503);
+  const failing = await post('p1', webp(), 'image/webp', { ...env, PRODUCT_IMAGES: { put: async () => { throw new Error('r2 secret detail'); } } });
+  assert.equal(failing.status, 503); assert.ok(!(await failing.text()).includes('secret'));
+  assert.equal(puts.length, 0, 'rejected requests must not write R2');
+  const ok = await post('prod_01-A', webp('VP8L', 128));
+  assert.equal(ok.status, 200);
+  const result = await ok.json();
+  assert.equal(puts.length, 1);
+  assert.match(puts[0].key, /^products\/prod_01-A-\d{13}\.webp$/);
+  assert.equal(puts[0].opts.httpMetadata.contentType, 'image/webp');
+  assert.equal(result.url, 'https://img.example.invalid/media/' + puts[0].key);
+  console.log('PASS: product image WebP validation, auth, size/type/id guards, R2 key and URL.');
+} finally {
+  if (path.resolve(temp).startsWith(path.resolve(os.tmpdir()) + path.sep) && path.basename(temp).startsWith('lopokao-product-image-test-')) fs.rmSync(temp, { recursive: true, force: true });
+}

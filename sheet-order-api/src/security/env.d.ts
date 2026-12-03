@@ -1,6 +1,8 @@
 export {};
 declare global { interface Env {
   SERVICE_HMAC_SECRET?: string;
+  PRODUCT_IMAGES?: R2Bucket;
+  PRODUCT_IMAGE_BASE?: string;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUDIENCE?: string;
   ADMIN_EMAILS?: string;

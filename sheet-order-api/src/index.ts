@@ -9,6 +9,7 @@ import { CatalogService, CatalogError, visibleProducts } from './services/Catalo
 import { OrderConflict } from './services/OrderContract';
 import { parseOperationsPageQuery, safeOperationsPaginationError } from './services/OperationsPagination';
 import type { OperationsPageEnvelope } from './services/OperationsPagination';
+import {isWebp,productImageFileName,MAX_PRODUCT_IMAGE_BYTES,PRODUCT_ID_PATTERN}from './services/ProductImageService';
 import { bodyLimit } from 'hono/body-limit';
 import { fromHono } from 'chanfana';
 import { Hono } from 'hono';
@@ -35,6 +36,15 @@ app.get('/health', c => c.json({ success: true }));
 app.use('*', requireAdmin);
 app.use('/api/*',adminPolicy);
 app.get('/api/auth/me', c => { const user=c.get('admin'); return c.json({ success:true, logged_in:true, user:{ id:user.id, username:user.email, email:user.email, full_name:user.email, role:user.role } }); });
+app.post('/api/product-images/:id',bodyLimit({maxSize:MAX_PRODUCT_IMAGE_BYTES,onError:c=>c.json({success:false,message:'圖片超過 2MB'},413)}),async c=>{
+ const id=c.req.param('id');if(!PRODUCT_ID_PATTERN.test(id))return c.json({success:false,message:'商品 ID 格式不正確'},400);
+ if(!c.env.PRODUCT_IMAGES||!c.env.PRODUCT_IMAGE_BASE)return c.json({success:false,message:'圖片儲存尚未設定'},503);
+ if((c.req.header('Content-Type')||'').split(';')[0]?.trim().toLowerCase()!=='image/webp')return c.json({success:false,message:'圖片格式須為 WebP'},415);
+ const bytes=new Uint8Array(await c.req.arrayBuffer());if(!isWebp(bytes))return c.json({success:false,message:'圖片格式須為 WebP'},400);
+ const file=productImageFileName(id,Date.now());
+ try{await c.env.PRODUCT_IMAGES.put('products/'+file,bytes,{httpMetadata:{contentType:'image/webp'}});}catch{console.error('product_image_put_failed');return c.json({success:false,message:'圖片儲存暫時無法使用'},503);}
+ return c.json({success:true,url:`${c.env.PRODUCT_IMAGE_BASE}/media/products/${file}`});
+});
 app.use('/api/settings/*', bodyLimit({maxSize:32768,onError:c=>c.json({success:false,message:'請求過大'},413)}));
 app.get('/api/settings/products', async c => {try {const s=await new CatalogService(c.env.CATALOG_DB).snapshot();return c.json({success:true,data:visibleProducts(s.products,true),revision:s.revision,read_only:s.read_only});}catch{return c.json({success:false,message:'目前商品設定無法讀取'},503);}});
 app.get('/api/settings/delivery', async c => {try {const s=await new CatalogService(c.env.CATALOG_DB).snapshot();return c.json({success:true,data:s.delivery,revision:s.revision,read_only:s.read_only});}catch{return c.json({success:false,message:'目前到貨日期設定無法讀取'},503);}});

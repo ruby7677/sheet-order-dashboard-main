@@ -42,6 +42,12 @@
           "id": "37c85c7f1aa84365810dc5ddb4015d47"
         }
       ],
+      "r2_buckets": [
+        {
+          "binding": "PRODUCT_IMAGES",
+          "bucket_name": "lopokao-product-images"
+        }
+      ],
       "services": [
         {
           "binding": "CATALOG_API",
@@ -63,7 +69,8 @@
         "MANUAL_ORDER_READY": "1",
         "ADMIN_WRITE_EMAILS": "ruby7677@gmail.com,wade7616@gmail.com",
         "ADMIN_DELETE_EMAILS": "ruby7677@gmail.com,wade7616@gmail.com",
-        "ADMIN_PRICING_EMAILS": "ruby7677@gmail.com,wade7616@gmail.com"
+        "ADMIN_PRICING_EMAILS": "ruby7677@gmail.com,wade7616@gmail.com",
+        "PRODUCT_IMAGE_BASE": "https://lopokao.767780.xyz"
       },
       "d1_databases": [
         {
