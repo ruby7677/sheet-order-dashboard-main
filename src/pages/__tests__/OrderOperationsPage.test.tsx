@@ -376,4 +376,24 @@ describe('OrderOperationsPage paged lists', () => {
     expect(screen.queryByText('目前沒有下單或通知待辦。')).toBeNull();
     expect(screen.getByTestId('operations-alert-summary').textContent).toContain('下單／通知摘要分頁資料不一致');
   });
+
+  it('shows close_sms_unresolved button for skipped SMS outcomes on primary-present orders', async () => {
+    const skippedCheckout = checkoutRow('skipped-sms-order', new Date().toISOString(), {
+      smsState: 'skipped',
+      smsReason: 'invalid_mobile_or_message',
+      primaryPresent: true,
+    });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const { pathname } = requestUrl(input);
+      if (pathname === '/api/orders/pending' || pathname === '/api/orders/audit') return jsonResponse(200, page([], 0));
+      if (pathname === '/api/checkouts/pending') return jsonResponse(200, page([skippedCheckout], 1));
+      throw new Error(`Unexpected mocked request: ${String(input)}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<OrderOperationsPage />);
+
+    expect(await screen.findByText(/簡訊未送出（系統略過/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '已核對簡訊紀錄並結案' })).toBeTruthy();
+  });
 });
