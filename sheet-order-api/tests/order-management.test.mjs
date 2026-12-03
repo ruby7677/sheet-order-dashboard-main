@@ -92,6 +92,31 @@ try{
  const reducedRetry=await request(rejectedStock,'items',{items:[{product_id:'one',quantity:1}]});assert.notEqual(reducedRetry.operation_id,rejectedMutation.operation_id);assert.equal((await service.mutate(reducedRetry,actor)).success,true,'A fresh reduced intent can proceed after the rejected intent is cleared');assert.equal(await quantity(),stockBeforeReject);
  assert.equal(mutation.safeParse({...await request(concurrency,'items'),items:[{product_id:'one',quantity:1.5}]}).success,false);assert.equal(mutation.safeParse({...await request(concurrency,'payment'),status:'=1+1'}).success,false);
  assert.ok(calls.every(c=>!Object.prototype.hasOwnProperty.call(c.fields,'7')),'No mutation overwrites Sheet notes');await service.loadReadView(rows.map(r=>r[16]));assert.ok((await service.decorate(concurrency)).revision);
+
+ {
+  await db.prepare('UPDATE catalog_state SET payload=?,revision=revision+1,updated_at=? WHERE id=1').bind(JSON.stringify(stockSnapshot),new Date().toISOString()).run();
+  const closed=[];
+  let shouldFailClose=false;
+  const closeService=new OrderWriteService(db,store,{closeDeletedJournal:async(id,by)=>{if(shouldFailClose)throw new Error('Journal missing');closed.push({id,by});}});
+  const nonDeleteRow=await tracked();
+  await closeService.mutate(await request(nonDeleteRow,'payment',{status:'已收費'}),actor);
+  assert.equal(closed.length,0,'Non-delete mutations never close checkout journals');
+  const deleteRow=await tracked(),deleteId=deleteRow[16];
+  await closeService.mutate(await request(deleteRow,'delete'),actor);
+  assert.deepEqual(closed,[{id:deleteId,by:actor}],'Completed delete invokes closeDeletedJournal once');
+  shouldFailClose=true;
+  const failCloseRow=await tracked();
+  const failCloseResult=await closeService.mutate(await request(failCloseRow,'delete'),actor);
+  assert.equal(failCloseResult.success,true,'Journal close failure never fails a completed delete');
+  shouldFailClose=false;
+  const reconcileRow=await tracked(),reconcileId=reconcileRow[16],reconcileIntent=await request(reconcileRow,'delete');
+  deleteMode='timeout-after';
+  await assert.rejects(()=>closeService.mutate(reconcileIntent,actor),e=>e.code==='ORDER_RECONCILIATION_REQUIRED');
+  deleteMode='normal';
+  await closeService.reconcile(reconcileIntent.operation_id,actor,'confirm','Verified blank row');
+  assert.deepEqual(closed,[{id:deleteId,by:actor},{id:reconcileId,by:actor}],'Reconcile-confirmed delete also invokes closeDeletedJournal once');
+ }
+
  console.log('PASS: SQLite order journals, metadata-cleared delete tombstones, zero-restock delete/reconcile/replay, H-residue conflict, legacy positive-delta protection, stock rejection, same-ID replay, stale/concurrent rejection and cancellation restock policy. Mock Sheets only; no production or messages.');
 }finally{db.close();}
 }finally{

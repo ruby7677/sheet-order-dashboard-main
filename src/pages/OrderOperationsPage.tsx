@@ -383,7 +383,7 @@ export default function OrderOperationsPage() {
       </section>
 
       {actionError && <p role="alert" className="text-red-600">操作失敗：{actionError}</p>}
-      <p>結果不明時不會自動補寫或重寄。請先核對 Sheet；備註仍可直接在 Sheet 修改。操作紀錄與稽核資料不會自動刪除，清單達安全讀取上限時會提示。</p>
+      <p>結果不明時不會自動補寫或重寄。請先核對 Sheet；備註仍可直接在 Sheet 修改。操作紀錄與稽核資料不會自動刪除，本頁僅顯示近 21 天操作紀錄，清單達安全讀取上限時會提示。</p>
 
       <section aria-labelledby="management-title" className="space-y-2">
         <h2 id="management-title" className="text-xl font-semibold">管理操作待確認</h2>
@@ -480,7 +480,7 @@ export default function OrderOperationsPage() {
       </section>
 
       <section aria-labelledby="audit-title" className="space-y-2">
-        <h2 id="audit-title" className="text-xl font-semibold">最近操作紀錄</h2>
+        <h2 id="audit-title" className="text-xl font-semibold">最近操作紀錄（近 21 天）</h2>
         {auditList.status === 'success' && audit.length === 0 && auditList.page?.hasMore === false && (
           <p>目前沒有操作紀錄。</p>
         )}

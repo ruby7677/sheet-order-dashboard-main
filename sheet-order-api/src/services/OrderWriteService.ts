@@ -6,6 +6,9 @@ import type {OperationsPage} from './OperationsPagination';
 interface Operation {id:string;order_id:string;expected_hash:string;fingerprint:string;actor:string;kind:string;before_fields:string;after_fields:string;phase:string;result:string;created_at:string;}
 interface Plan {fields:Record<number,string|number>;next:InventoryProof;delta:Record<string,number>;after_hash:string;warning?:string;reason?:string;}
 export interface OrderStore {locate(id:string):Promise<string[]>;locateForDelete?(id:string):Promise<string[]>;clearOrder?(id:string):Promise<string[]|void>;removeClearedRow?(id:string):Promise<boolean>;renumberOrders?():Promise<number>;write(id:string,fields:Record<number,string|number>):Promise<void>;rows():Promise<string[][]>; }
+export const AUDIT_RETENTION_DAYS = 21;
+const AUDIT_WINDOW_MS = AUDIT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+export interface OrderWriteOptions { closeDeletedJournal?: (orderId: string, actor: string) => Promise<void>; }
 const now=()=>new Date().toISOString();
 const aliases:Record<string,string>={radish:'原味蘿蔔糕',taro:'芋頭粿',hongkong:'台式鹹蘿蔔糕'};
 const blankRow=(row:string[])=>row.length===18&&row.every(cell=>cell==='');
@@ -26,7 +29,7 @@ export class OrderWriteService {
  private readInventory?:Map<string,string>;
  private readReservations?:Map<string,{id:string;state:string;quantities:string;snapshot:string}>;
  private readPending?:Set<string>;
- constructor(private db:D1Database,private sheets:OrderStore){if(!db)throw new OrderConflict(503,'ORDER_STORAGE_MISSING','訂單管理尚未配置');this.catalog=new CatalogService(db);}
+ constructor(private db:D1Database,private sheets:OrderStore,private options:OrderWriteOptions={}){if(!db)throw new OrderConflict(503,'ORDER_STORAGE_MISSING','訂單管理尚未配置');this.catalog=new CatalogService(db);}
  async proof(id:string,inputRow:string[]):Promise<InventoryProof>{
   const row=rowCells(inputRow);
   const saved=this.readInventory?this.readInventory.get(id):((await this.db.prepare('SELECT proof FROM order_inventory WHERE order_id=?').bind(id).first<{proof:string}>())?.proof);
@@ -108,7 +111,7 @@ export class OrderWriteService {
       if(!blankRow(row))throw new Error('Delete verification mismatch');
      }catch(e){await this.setPhase(op.id,'pending');throw quotaHeld(e)??new OrderConflict(409,'ORDER_RECONCILIATION_REQUIRED','訂單清除結果尚待確認；請保留操作並對帳，不會回補庫存');}
     }
-    const done=await this.finish(op,plan,row,actor,'');await this.dropClearedRow(input.id,options.deferRenumber);return done;
+    const done=await this.finish(op,plan,row,actor,'');await this.dropClearedRow(input.id,options.deferRenumber);await this.closeDeletedCheckoutJournal(input.id,actor);return done;
    }
    if(!op)throw new OrderConflict(503,'ORDER_OPERATION_RESULT_UNKNOWN','訂單操作結果尚待確認；請保留本次操作識別並重試');
    if(!row.length)row=rowCells(await this.sheets.locate(input.id));
@@ -132,6 +135,11 @@ export class OrderWriteService {
   // Column N is excluded from the row revision, so renumbering never makes another order or pending operation stale.
   if(!removed||deferRenumber)return;
   try{await this.renumber();}catch{console.error('order_renumber_failed');}
+ }
+ /** Best effort after a delete is completed: mark the PHP checkout journal closed_missing_primary so it leaves the pending list; failure never affects the delete and leaves manual close available. */
+ private async closeDeletedCheckoutJournal(id:string,actor:string):Promise<void>{
+  if(!this.options.closeDeletedJournal)return;
+  try{await this.options.closeDeletedJournal(id,actor);}catch{console.error('order_delete_journal_close_failed');}
  }
  /** Rewrite column N as continuous row numbers. Returns how many cells changed. */
  async renumber():Promise<number>{
@@ -190,12 +198,12 @@ export class OrderWriteService {
   const results=await this.pendingSnapshot();
   return paginateOperationsSnapshot('pending',actor,results,pageSize,cursor);
  }
- private async auditSnapshot():Promise<Array<{id:string;order_id:string;kind:string;actor:string;phase:string;created_at:string;before_fields:string;after_fields:string;resolved_by?:string;resolution_reason?:string}>>{
-  const limit=MAX_OPERATIONS_SNAPSHOT_ROWS+1,bytes=MAX_OPERATIONS_SNAPSHOT_BYTES;
-  const candidates=`SELECT o.id,LENGTH(CAST(o.id AS BLOB))+LENGTH(CAST(o.order_id AS BLOB))+LENGTH(CAST(o.kind AS BLOB))+LENGTH(CAST(o.actor AS BLOB))+LENGTH(CAST(o.phase AS BLOB))+LENGTH(CAST(o.created_at AS BLOB))+LENGTH(CAST(o.before_fields AS BLOB))+LENGTH(CAST(o.after_fields AS BLOB))+COALESCE(LENGTH(CAST(e.actor AS BLOB)),0)+COALESCE(LENGTH(CAST(e.reason AS BLOB)),0) AS raw_bytes FROM order_operations o LEFT JOIN order_operation_effects e ON e.operation_id=o.id AND e.effect=o.phase ORDER BY o.created_at DESC,o.id DESC LIMIT ${limit}`;
+ private async auditSnapshot(nowMs=Date.now()):Promise<Array<{id:string;order_id:string;kind:string;actor:string;phase:string;created_at:string;before_fields:string;after_fields:string;resolved_by?:string;resolution_reason?:string}>>{
+  const limit=MAX_OPERATIONS_SNAPSHOT_ROWS+1,bytes=MAX_OPERATIONS_SNAPSHOT_BYTES,cutoff=new Date(nowMs-AUDIT_WINDOW_MS).toISOString();
+  const candidates=`SELECT o.id,LENGTH(CAST(o.id AS BLOB))+LENGTH(CAST(o.order_id AS BLOB))+LENGTH(CAST(o.kind AS BLOB))+LENGTH(CAST(o.actor AS BLOB))+LENGTH(CAST(o.phase AS BLOB))+LENGTH(CAST(o.created_at AS BLOB))+LENGTH(CAST(o.before_fields AS BLOB))+LENGTH(CAST(o.after_fields AS BLOB))+COALESCE(LENGTH(CAST(e.actor AS BLOB)),0)+COALESCE(LENGTH(CAST(e.reason AS BLOB)),0) AS raw_bytes FROM order_operations o LEFT JOIN order_operation_effects e ON e.operation_id=o.id AND e.effect=o.phase WHERE o.created_at>=? ORDER BY o.created_at DESC,o.id DESC LIMIT ${limit}`;
   const [measure,rows]=await this.db.batch([
-   this.db.prepare(`WITH candidates AS (${candidates}) SELECT id,raw_bytes FROM candidates`),
-   this.db.prepare(`WITH candidates AS (${candidates}),bounds AS (SELECT COUNT(*) AS row_count,COALESCE(SUM(raw_bytes),0) AS raw_bytes FROM candidates) SELECT o.id,o.order_id,o.kind,o.actor,o.phase,o.created_at,o.before_fields,o.after_fields,e.actor AS resolved_by,e.reason AS resolution_reason FROM candidates c JOIN order_operations o ON o.id=c.id LEFT JOIN order_operation_effects e ON e.operation_id=o.id AND e.effect=o.phase CROSS JOIN bounds b WHERE b.row_count<=${MAX_OPERATIONS_SNAPSHOT_ROWS} AND b.raw_bytes<=${bytes} ORDER BY o.created_at DESC,o.id DESC`)
+   this.db.prepare(`WITH candidates AS (${candidates}) SELECT id,raw_bytes FROM candidates`).bind(cutoff),
+   this.db.prepare(`WITH candidates AS (${candidates}),bounds AS (SELECT COUNT(*) AS row_count,COALESCE(SUM(raw_bytes),0) AS raw_bytes FROM candidates) SELECT o.id,o.order_id,o.kind,o.actor,o.phase,o.created_at,o.before_fields,o.after_fields,e.actor AS resolved_by,e.reason AS resolution_reason FROM candidates c JOIN order_operations o ON o.id=c.id LEFT JOIN order_operation_effects e ON e.operation_id=o.id AND e.effect=o.phase CROSS JOIN bounds b WHERE b.row_count<=${MAX_OPERATIONS_SNAPSHOT_ROWS} AND b.raw_bytes<=${bytes} ORDER BY o.created_at DESC,o.id DESC`).bind(cutoff)
   ]);
   if(!measure||!rows)throw new OrderConflict(503,'ORDER_VIEW_UNAVAILABLE','操作紀錄暫時無法讀取');
   const measured=measure.results as Array<{raw_bytes:number|string}>,rawBytes=measured.reduce((sum,row)=>sum+Number(row.raw_bytes),0);
@@ -205,12 +213,12 @@ export class OrderWriteService {
   if(rows.results.length!==measured.length)throw new OrderConflict(409,'OPERATIONS_SNAPSHOT_CORRUPT','操作紀錄格式需核對，請重新載入');
   return rows.results as Array<{id:string;order_id:string;kind:string;actor:string;phase:string;created_at:string;before_fields:string;after_fields:string;resolved_by?:string;resolution_reason?:string}>;
  }
- async audit(){
-  const bytes=MAX_OPERATIONS_SNAPSHOT_BYTES;
-  const candidates=`SELECT o.id,LENGTH(CAST(o.id AS BLOB))+LENGTH(CAST(o.order_id AS BLOB))+LENGTH(CAST(o.kind AS BLOB))+LENGTH(CAST(o.actor AS BLOB))+LENGTH(CAST(o.phase AS BLOB))+LENGTH(CAST(o.created_at AS BLOB))+LENGTH(CAST(o.before_fields AS BLOB))+LENGTH(CAST(o.after_fields AS BLOB))+COALESCE(LENGTH(CAST(e.actor AS BLOB)),0)+COALESCE(LENGTH(CAST(e.reason AS BLOB)),0) AS raw_bytes FROM order_operations o LEFT JOIN order_operation_effects e ON e.operation_id=o.id AND e.effect=o.phase ORDER BY o.created_at DESC,o.id DESC LIMIT 101`;
+ async audit(nowMs=Date.now()){
+  const bytes=MAX_OPERATIONS_SNAPSHOT_BYTES,cutoff=new Date(nowMs-AUDIT_WINDOW_MS).toISOString();
+  const candidates=`SELECT o.id,LENGTH(CAST(o.id AS BLOB))+LENGTH(CAST(o.order_id AS BLOB))+LENGTH(CAST(o.kind AS BLOB))+LENGTH(CAST(o.actor AS BLOB))+LENGTH(CAST(o.phase AS BLOB))+LENGTH(CAST(o.created_at AS BLOB))+LENGTH(CAST(o.before_fields AS BLOB))+LENGTH(CAST(o.after_fields AS BLOB))+COALESCE(LENGTH(CAST(e.actor AS BLOB)),0)+COALESCE(LENGTH(CAST(e.reason AS BLOB)),0) AS raw_bytes FROM order_operations o LEFT JOIN order_operation_effects e ON e.operation_id=o.id AND e.effect=o.phase WHERE o.created_at>=? ORDER BY o.created_at DESC,o.id DESC LIMIT 101`;
   const [measure,rows]=await this.db.batch([
-   this.db.prepare(`WITH candidates AS (${candidates}) SELECT id,raw_bytes FROM candidates`),
-   this.db.prepare(`WITH candidates AS (${candidates}),bounds AS (SELECT COUNT(*) AS row_count,COALESCE(SUM(raw_bytes),0) AS raw_bytes FROM candidates) SELECT o.id,o.order_id,o.kind,o.actor,o.phase,o.created_at,o.before_fields,o.after_fields,e.actor AS resolved_by,e.reason AS resolution_reason FROM candidates c JOIN order_operations o ON o.id=c.id LEFT JOIN order_operation_effects e ON e.operation_id=o.id AND e.effect=o.phase CROSS JOIN bounds b WHERE b.row_count<=100 AND b.raw_bytes<=${bytes} ORDER BY o.created_at DESC,o.id DESC`)
+   this.db.prepare(`WITH candidates AS (${candidates}) SELECT id,raw_bytes FROM candidates`).bind(cutoff),
+   this.db.prepare(`WITH candidates AS (${candidates}),bounds AS (SELECT COUNT(*) AS row_count,COALESCE(SUM(raw_bytes),0) AS raw_bytes FROM candidates) SELECT o.id,o.order_id,o.kind,o.actor,o.phase,o.created_at,o.before_fields,o.after_fields,e.actor AS resolved_by,e.reason AS resolution_reason FROM candidates c JOIN order_operations o ON o.id=c.id LEFT JOIN order_operation_effects e ON e.operation_id=o.id AND e.effect=o.phase CROSS JOIN bounds b WHERE b.row_count<=100 AND b.raw_bytes<=${bytes} ORDER BY o.created_at DESC,o.id DESC`).bind(cutoff)
   ]);
   if(!measure||!rows)throw new OrderConflict(503,'ORDER_VIEW_UNAVAILABLE','操作紀錄暫時無法讀取');
   const measured=measure.results as Array<{raw_bytes:number|string}>;
@@ -222,8 +230,8 @@ export class OrderWriteService {
   const results=rows.results as Array<{id:string;order_id:string;kind:string;actor:string;phase:string;created_at:string;before_fields:string;after_fields:string;resolved_by?:string;resolution_reason?:string}>;
   return {results};
  }
- async auditPage(actor:string,pageSize:number,cursor?:string):Promise<OperationsPage<{id:string;order_id:string;kind:string;actor:string;phase:string;created_at:string;before_fields:string;after_fields:string;resolved_by?:string;resolution_reason?:string}>>{
-  const results=await this.auditSnapshot();
+ async auditPage(actor:string,pageSize:number,cursor?:string,nowMs=Date.now()):Promise<OperationsPage<{id:string;order_id:string;kind:string;actor:string;phase:string;created_at:string;before_fields:string;after_fields:string;resolved_by?:string;resolution_reason?:string}>>{
+  const results=await this.auditSnapshot(nowMs);
   return paginateOperationsSnapshot('audit',actor,results,pageSize,cursor);
  }
  async reconcile(operationId:string,actor:string,action:'confirm'|'abandon',reason:string):Promise<Record<string,unknown>>{
@@ -237,7 +245,7 @@ export class OrderWriteService {
    if(action==='confirm'){
     if(isDelete&&!blankRow(row))throw new OrderConflict(409,'RECONCILIATION_UNCERTAIN','刪除列尚未確認 A:R 全空，停止結案與庫存處理');
     if(hash!==plan.after_hash)throw new OrderConflict(409,'RECONCILIATION_UNCERTAIN','資料尚不符合預期結果，停止補寫與回補；請人工核對');
-    const done=await this.finish(op,plan,row,actor,reason);if(isDelete)await this.dropClearedRow(op.order_id);return done;
+    const done=await this.finish(op,plan,row,actor,reason);if(isDelete){await this.dropClearedRow(op.order_id);await this.closeDeletedCheckoutJournal(op.order_id,actor);}return done;
    }
    if(hash!==op.expected_hash||plan.after_hash===op.expected_hash)throw new OrderConflict(409,'RECONCILIATION_UNCERTAIN','無法確認未寫入，不能撤回此操作');
    if(op.phase!=='prepared'&&Date.now()-Date.parse(op.created_at)<600000)throw new OrderConflict(409,'RECONCILIATION_WAIT','結果不明的操作至少等待十分鐘後再核對，避免晚到的寫入');

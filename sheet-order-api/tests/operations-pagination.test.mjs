@@ -107,6 +107,7 @@ try {
     { headers: { 'Cf-Access-Jwt-Assertion': token, Origin: origin } },
     { ...baseEnv, ...extraEnv },
   );
+  const recentAt = new Date(Date.now() - 60_000).toISOString();
   const rowValues = index => ({
     id: `operation-${String(index).padStart(4, '0')}`,
     order_id: `fixture-order-${String(index).padStart(4, '0')}`,
@@ -117,8 +118,8 @@ try {
     before_fields: JSON.stringify({ fields: { 15: 'fixture-before' } }),
     after_fields: JSON.stringify({ fields: { 15: 'fixture-after' } }),
     result: '{}',
-    created_at: '2026-10-03T04:00:00.000Z',
-    updated_at: '2026-10-03T04:00:00.000Z',
+    created_at: recentAt,
+    updated_at: recentAt,
   });
   const insertOperation = (index, phase = 'pending') => {
     const row = rowValues(index);
@@ -244,6 +245,25 @@ try {
   assert.equal(legacyAuditSmall.status, 200);
   assert.equal((await legacyAuditSmall.json()).data.length, 100, 'legacy audit returns the complete list at the limit');
 
+  const staleAt = new Date(Date.now() - 22 * 24 * 60 * 60 * 1000).toISOString();
+  for (const [id, phase] of [['operation-stale-completed', 'completed'], ['operation-stale-pending', 'pending']]) {
+    database.prepare('INSERT INTO order_operations (id,order_id,expected_hash,fingerprint,actor,kind,before_fields,after_fields,phase,result,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+      .bind(id, `fixture-${id}`, 'e'.repeat(64), 'f'.repeat(64), 'fixture-actor@example.invalid', 'payment', JSON.stringify({ fields: { 15: 'before' } }), JSON.stringify({ fields: { 15: 'after' } }), phase, '{}', staleAt, staleAt).run();
+    if (phase === 'completed') {
+      database.prepare('INSERT INTO order_operation_effects (operation_id,effect,actor,reason,created_at) VALUES(?,?,?,?,?)')
+        .bind(id, 'completed', 'fixture-resolver@example.invalid', 'Stale retention check', staleAt).run();
+    }
+  }
+  const windowedAudit = await (await request('/api/orders/audit?page_size=100')).json();
+  assert.equal(windowedAudit.pagination.total, 100, 'audit page excludes operations older than 21 days');
+  assert.equal((await (await request('/api/orders/audit')).json()).data.length, 100, 'legacy audit excludes operations older than 21 days');
+  const pendingWithStale = await (await request('/api/orders/pending?page_size=100')).json();
+  assert.equal(pendingWithStale.pagination.total, 101, 'pending list still retains unresolved operations older than 21 days');
+  for (const id of ['operation-stale-completed', 'operation-stale-pending']) {
+    database.prepare('DELETE FROM order_operation_effects WHERE operation_id=?').bind(id).run();
+    database.prepare('DELETE FROM order_operations WHERE id=?').bind(id).run();
+  }
+
   const actor = 'admin@example.invalid';
   const revision = 'c'.repeat(64);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify({ kind: 'checkouts', actor })));
@@ -363,7 +383,7 @@ try {
   );
   const overflowMeasure = { results: Array.from({ length: 20_001 }, () => ({ raw_bytes: 1 })) };
   const overflowDb = {
-    prepare: () => ({}),
+    prepare: () => ({ bind: () => ({}) }),
     batch: async () => [overflowMeasure, { results: [] }],
   };
   const overflowService = new OrderWriteService(overflowDb, { locate: async () => [], write: async () => {}, rows: async () => [] });
