@@ -1,4 +1,4 @@
-import { CustomerWithStats, CustomerOrder, CustomerFilterCriteria, CustomerStats } from '@/types/customer';
+import { CustomerWithStats, CustomerFilterCriteria, CustomerStats } from '@/types/customer';
 import { canonicalizePhone } from './orderService';
 
 const getApiEndpoint = (endpoint: string): string => {
@@ -12,14 +12,6 @@ let customerCache: {
   data: CustomerWithStats[];
   filters?: CustomerFilterCriteria;
 } | null = null;
-
-// 客戶訂單快取
-const customerOrdersCache: {
-  [phone: string]: {
-    timestamp: number;
-    data: CustomerOrder[];
-  }
-} = {};
 
 // 快取有效期（毫秒）
 const CACHE_DURATION = 15 * 1000; // 15秒
@@ -48,7 +40,38 @@ function phoneForRow(row: RawCustomer): string | null {
 
 function productsFromRow(items: string): string[] {
   if (!items) return [];
-  return items.split(/[,，、\n]/).map((part) => part.trim().split(/x|X|×/)[0].trim()).filter(Boolean);
+  // 同一筆紀錄內重複的品名只算一次，itemCounts 才代表「買過幾次」。
+  return Array.from(new Set(items.split(/[,，、\n]/).map((part) => part.trim().split(/x|X|×/)[0].trim()).filter(Boolean)));
+}
+
+function addItemCounts(counts: Record<string, number>, items: string[]): void {
+  items.forEach((item) => { counts[item] = (counts[item] ?? 0) + 1; });
+}
+
+function recordTime(value: string | undefined): number {
+  const time = Date.parse(value ?? '');
+  return Number.isFinite(time) ? time : -Infinity;
+}
+
+/** 新到舊；無法解析的日期排最後（-Infinity 相減得 NaN，視為相等）。 */
+function newestFirst(a: { orderTime?: string }, b: { orderTime?: string }): number {
+  return recordTime(b.orderTime) - recordTime(a.orderTime) || 0;
+}
+
+/** 顯示用日期；無法解析時原樣回傳。 */
+export function formatOrderDate(value: string | undefined): string {
+  const time = recordTime(value);
+  return Number.isFinite(time) ? new Date(time).toLocaleDateString('zh-TW') : (value ?? '');
+}
+
+/** 依購買次數由多到少列出品名，次數大於 1 才標示「×N」。 */
+export function formatPurchasedItems(customer: CustomerWithStats, separator = '、'): string {
+  return customer.purchasedItems
+    .map((item) => {
+      const count = customer.itemCounts?.[item] ?? 1;
+      return count > 1 ? `${item} ×${count}` : item;
+    })
+    .join(separator);
 }
 
 function isLaterRecord(candidate: string, current: string): boolean {
@@ -102,6 +125,8 @@ export const fetchCustomers = async (
     const existing = groups.get(key);
 
     if (!existing) {
+      const itemCounts: Record<string, number> = {};
+      addItemCounts(itemCounts, purchasedItems);
       groups.set(key, {
         id,
         name,
@@ -115,6 +140,7 @@ export const fetchCustomers = async (
         items,
         purchaseCount: 1,
         purchasedItems,
+        itemCounts,
         region: extractRegion(address),
         sourceRecords: [sourceRecord],
       });
@@ -124,6 +150,7 @@ export const fetchCustomers = async (
     existing.sourceRecords = [...(existing.sourceRecords ?? []), sourceRecord];
     existing.purchaseCount += 1;
     existing.purchasedItems = Array.from(new Set([...existing.purchasedItems, ...purchasedItems]));
+    addItemCounts(existing.itemCounts ??= {}, purchasedItems);
     if (isLaterRecord(orderTime, existing.orderTime)) {
       existing.name = name || existing.name;
       existing.phone = phone || existing.phone;
@@ -146,6 +173,12 @@ export const fetchCustomers = async (
   });
 
   const customers = Array.from(groups.values());
+  customers.forEach((customer) => {
+    const counts = customer.itemCounts ?? {};
+    customer.purchasedItems.sort((a, b) => (counts[b] ?? 0) - (counts[a] ?? 0));
+    customer.sourceRecords?.sort(newestFirst);
+  });
+  customers.sort(newestFirst);
   customerCache = { timestamp: Date.now(), data: customers };
   return filters ? filterCustomersInMemory(customers, filters) : customers;
 };
@@ -246,64 +279,7 @@ export const getCustomerStats = (customers: CustomerWithStats[]): CustomerStats 
   };
 };
 
-export class InvalidCustomerPhoneError extends Error {
-  constructor() {
-    super('電話格式無效，無法安全查詢訂單歷史。');
-    this.name = 'InvalidCustomerPhoneError';
-  }
-}
-
-// 獲取客戶訂單歷史
-// 使用專門的客戶訂單 API 端點
-export const fetchCustomerOrders = async (
-  phone: string,
-  options?: { forceRefresh?: boolean },
-): Promise<CustomerOrder[]> => {
-  // 檢查是否有快取且未過期
-  const phoneKey = canonicalizePhone(phone);
-  if (!phoneKey) throw new InvalidCustomerPhoneError();
-  const now = Date.now();
-
-  if (!options?.forceRefresh && customerOrdersCache[phoneKey] && now - customerOrdersCache[phoneKey].timestamp < CACHE_DURATION) {
-    return customerOrdersCache[phoneKey].data;
-  }
-  if (options?.forceRefresh) delete customerOrdersCache[phoneKey];
-
-  const response = await fetch(`/api/customers/orders?phone=${encodeURIComponent(phoneKey)}`, {
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: { Accept: 'application/json' },
-  });
-  if (response.status === 400) throw new InvalidCustomerPhoneError();
-  if (!response.ok) throw new Error('客戶訂單歷史目前無法讀取，請稍後重試。');
-
-  const result = await response.json();
-  if (!result?.success || !Array.isArray(result.data)) {
-    throw new Error('客戶訂單歷史回應格式錯誤，請稍後重試。');
-  }
-
-  const orders: CustomerOrder[] = result.data.map((order: { id?: string | number; orderTime?: string; items?: string; name?: string }, index: number) => ({
-    id: order.id !== undefined && order.id !== null ? String(order.id) : `order-${index}`,
-    orderTime: String(order.orderTime ?? ''),
-    items: String(order.items ?? ''),
-    name: String(order.name ?? ''),
-  }));
-
-  customerOrdersCache[phoneKey] = { timestamp: Date.now(), data: orders };
-  return orders;
-};
-
 // 清除客戶資料快取
 export const clearCustomerCache = () => {
   customerCache = null;
-};
-
-// 清除客戶訂單快取
-export const clearCustomerOrderCache = (phone?: string) => {
-  if (phone) {
-    const phoneKey = canonicalizePhone(phone);
-    if (phoneKey) delete customerOrdersCache[phoneKey];
-  } else {
-    Object.keys(customerOrdersCache).forEach(key => delete customerOrdersCache[key]);
-  }
 };

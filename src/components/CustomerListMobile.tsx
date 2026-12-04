@@ -1,14 +1,12 @@
 import React from 'react'
-import { Checkbox } from '@/components/ui/checkbox'
 import VirtualizedList from '@/components/VirtualizedList'
 import { CustomerWithStats } from '@/types/customer'
+import { formatOrderDate, formatPurchasedItems } from '@/services/customerService'
 
 export interface CustomerListMobileProps {
 	allCustomers: CustomerWithStats[]
 	loading: boolean
 	error?: string
-	selected: string[]
-	onToggleSelect: (id: string) => void
 	onCustomerClick: (customer: CustomerWithStats) => void
 }
 
@@ -20,8 +18,6 @@ const CustomerListMobile: React.FC<CustomerListMobileProps> = ({
 	allCustomers,
 	loading,
 	error = '',
-	selected,
-	onToggleSelect,
 	onCustomerClick,
 }) => {
 	if (loading) {
@@ -66,14 +62,6 @@ const CustomerListMobile: React.FC<CustomerListMobileProps> = ({
 					>
 						<div className="p-3">
 							<div className="flex items-start gap-3">
-								<div onClick={(e) => e.stopPropagation()}>
-									<Checkbox
-										checked={selected.includes(customer.id)}
-										onCheckedChange={() => onToggleSelect(customer.id)}
-										aria-label={`選擇客戶 ${customer.name}`}
-										className="flex-shrink-0 mt-0.5"
-									/>
-								</div>
 								<div className="flex-1 min-w-0">
 									<div className="flex items-center justify-between mb-1">
 										<span className="font-medium text-slate-900 truncate">
@@ -88,10 +76,10 @@ const CustomerListMobile: React.FC<CustomerListMobileProps> = ({
 						{customer.normalizedPhone === null && <span className="ml-2 text-amber-700">電話待核對</span>}
 									</div>
 									<div className="text-xs text-slate-600 mb-2 truncate">
-										{customer.region} • {customer.address}
+										{formatOrderDate(customer.orderTime) && `${formatOrderDate(customer.orderTime)} • `}{customer.region} • {customer.address}
 									</div>
 									<div className="text-sm text-slate-700 line-clamp-2">
-										{customer.purchasedItems.join('、') || '尚未購買'}
+										{formatPurchasedItems(customer) || '尚未購買'}
 									</div>
 								</div>
 							</div>

@@ -41,7 +41,6 @@ const Index: React.FC<{initialMode?:'orders'|'manual'}> = ({initialMode='orders'
   const handleSelectedChange = (ids: string[]) => setSelected(ids);
 
   // 客戶相關狀態
-  const [selectedCustomers, setSelectedCustomers] = useState<string[]>([]);
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerWithStats | null>(null);
   const [isCustomerDetailOpen, setIsCustomerDetailOpen] = useState(false);
   const [customerFilters, setCustomerFilters] = useState<CustomerFilterCriteria>({
@@ -52,7 +51,6 @@ const Index: React.FC<{initialMode?:'orders'|'manual'}> = ({initialMode='orders'
   const [customerDashboardRefreshTrigger, setCustomerDashboardRefreshTrigger] = useState(0);
 
   // 客戶 id 變動 callback
-  const handleSelectedCustomersChange = (ids: string[]) => setSelectedCustomers(ids);
 
   // 下載快速到店 xlsx
   const handleDownloadQuickStoreXlsx = async () => {
@@ -511,7 +509,7 @@ const Index: React.FC<{initialMode?:'orders'|'manual'}> = ({initialMode='orders'
                 </>
               }
               totalItems={customerStats.filteredTotal}
-              selectedCount={selectedCustomers.length}
+              selectedCount={0}
               itemType="客戶"
               defaultExpanded={false}
             />
@@ -520,8 +518,6 @@ const Index: React.FC<{initialMode?:'orders'|'manual'}> = ({initialMode='orders'
               filters={customerFilters}
               onCustomerClick={handleCustomerClick}
               onCustomersChange={handleCustomersChange}
-              selected={selectedCustomers}
-              onSelectedChange={handleSelectedCustomersChange}
               onTotalCountChange={handleCustomerTotalCountChange}
             />
 

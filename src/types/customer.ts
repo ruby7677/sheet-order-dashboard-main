@@ -14,7 +14,10 @@ export interface Customer {
 
 export interface CustomerWithStats extends Customer {
   purchaseCount: number;
+  /** 依購買次數由多到少排序的品名。 */
   purchasedItems: string[];
+  /** 品名 → 出現過的購買紀錄數。 */
+  itemCounts?: Record<string, number>;
   region: string; // 地區，從地址中提取
   /** Full E.164 phone for comparison. Null marks a preserved invalid legacy row. */
   normalizedPhone?: string | null;
@@ -30,13 +33,6 @@ export interface CustomerSourceRecord {
   address: string;
   orderTime: string;
   items: string;
-}
-
-export interface CustomerOrder {
-  id: string;
-  orderTime: string;
-  items: string;
-  name?: string; // 可選，用於顯示訂單歷史
 }
 
 export interface CustomerStats {

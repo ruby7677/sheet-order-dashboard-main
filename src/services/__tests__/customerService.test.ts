@@ -2,10 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalizePhone } from '../orderService';
 import {
   fetchCustomers,
-  fetchCustomerOrders,
   clearCustomerCache,
-  clearCustomerOrderCache,
-  InvalidCustomerPhoneError,
+  formatPurchasedItems,
   getCustomerStats,
 } from '../customerService';
 
@@ -41,7 +39,6 @@ const mockFetch = vi.fn();
 beforeEach(() => {
   vi.clearAllMocks();
   clearCustomerCache();
-  clearCustomerOrderCache();
   vi.stubGlobal('fetch', mockFetch);
 });
 
@@ -73,14 +70,17 @@ describe('customer service phone identity and loading', () => {
       name: '較新姓名',
       phone: '+886 9123-456-78',
       purchaseCount: 2,
-      purchasedItems: ['原味蘿蔔糕', '芋頭粿'],
     });
-    expect(validGroup?.sourceRecords?.map((record) => record.rowId)).toEqual(['15', '28']);
-    expect(validGroup?.sourceRecords?.map((record) => record.phone)).toEqual(['0912-345-678', '+886 9123-456-78']);
+    expect(validGroup?.purchasedItems.sort()).toEqual(['原味蘿蔔糕', '芋頭粿'].sort());
+    // 購買歷史新到舊
+    expect(validGroup?.sourceRecords?.map((record) => record.rowId)).toEqual(['28', '15']);
+    expect(validGroup?.sourceRecords?.map((record) => record.phone)).toEqual(['+886 9123-456-78', '0912-345-678']);
+    // 客戶依最近購買日新到舊
+    expect(customers.map((customer) => customer.id)).toEqual(['phone:+886912345678', '32', '31']);
 
     const invalidRows = customers.filter((customer) => customer.normalizedPhone === null);
-    expect(invalidRows.map((customer) => customer.id)).toEqual(['31', '32']);
-    expect(invalidRows.map((customer) => customer.phone)).toEqual(['912345678', 'phone-unknown']);
+    expect(invalidRows.map((customer) => customer.id)).toEqual(['32', '31']);
+    expect(invalidRows.map((customer) => customer.phone)).toEqual(['phone-unknown', '912345678']);
     expect(getCustomerStats(customers).total).toBe(3);
 
     const fullPhoneSearch = await fetchCustomers({ search: '00886(9)1234-5678' });
@@ -113,15 +113,22 @@ describe('customer service phone identity and loading', () => {
     expect(String(mockFetch.mock.calls[0][0])).toContain('/api/get_customers_from_sheet.php');
   });
 
-  it('queries history by canonical full phone and rejects invalid numbers without a request', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(200, { success: true, data: [{ id: 18, orderTime: '2026-01-01', items: '原味蘿蔔糕 x1' }] }));
-    const history = await fetchCustomerOrders('09 1234-5678');
-    expect(history).toHaveLength(1);
-    const query = new URL(String(mockFetch.mock.calls[0][0]), 'http://localhost');
-    expect(query.searchParams.get('phone')).toBe('+886912345678');
-    expect(query.searchParams.has('nonce')).toBe(false);
+  it('counts each item once per purchase record, sorts by frequency, and puts undated rows last', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(200, { success: true, data: [
+      { id: 1, name: '甲', phone: '0912-000-111', normalized_phone: '+886912000111', orderTime: '', items: '芋頭粿 x1' },
+      { id: 2, name: '甲', phone: '0912-000-111', normalized_phone: '+886912000111', orderTime: '2026-01-01', items: '原味蘿蔔糕 x1, 原味蘿蔔糕 x2' },
+      { id: 3, name: '甲', phone: '0912-000-111', normalized_phone: '+886912000111', orderTime: '2026-03-01', items: '原味蘿蔔糕 x1、芋頭粿 x1' },
+      { id: 4, name: '甲', phone: '0912-000-111', normalized_phone: '+886912000111', orderTime: '2026-02-01', items: '原味蘿蔔糕 x3' },
+      { id: 5, name: '乙', phone: '0912-000-222', normalized_phone: '+886912000222', orderTime: 'not-a-date', items: '芋頭粿 x1' },
+    ] }));
 
-    await expect(fetchCustomerOrders('912345678')).rejects.toBeInstanceOf(InvalidCustomerPhoneError);
-    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const customers = await fetchCustomers(undefined, { forceRefresh: true });
+
+    expect(customers.map((customer) => customer.name)).toEqual(['甲', '乙']);
+    const [frequent] = customers;
+    expect(frequent.itemCounts).toEqual({ 原味蘿蔔糕: 3, 芋頭粿: 2 });
+    expect(formatPurchasedItems(frequent)).toBe('原味蘿蔔糕 ×3、芋頭粿 ×2');
+    expect(formatPurchasedItems(customers[1])).toBe('芋頭粿');
+    expect(frequent.sourceRecords?.map((record) => record.rowId)).toEqual(['3', '4', '2', '1']);
   });
 });

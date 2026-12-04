@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
-import { fetchCustomers } from '../services/customerService';
+import { fetchCustomers, formatOrderDate, formatPurchasedItems } from '../services/customerService';
 import { CustomerWithStats } from '../types/customer';
 import { CustomerFilterCriteria } from '../types/customer';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -13,8 +12,6 @@ interface CustomerListProps {
   filters: CustomerFilterCriteria;
   onCustomerClick: (customer: CustomerWithStats) => void;
   onCustomersChange: () => void;
-  selected: string[];
-  onSelectedChange: (selected: string[]) => void;
   onTotalCountChange?: (total: number) => void; // 新增：回報總數變化
 }
 
@@ -22,8 +19,6 @@ const CustomerList: React.FC<CustomerListProps> = ({
   filters,
   onCustomerClick,
   onCustomersChange,
-  selected,
-  onSelectedChange,
   onTotalCountChange
 }) => {
   const [customers, setCustomers] = useState<CustomerWithStats[]>([]);
@@ -62,13 +57,6 @@ const CustomerList: React.FC<CustomerListProps> = ({
       const endIndex = Math.min(startIndex + itemsPerPage, data.length);
       setCustomers(data.slice(startIndex, endIndex));
 
-      // 保留已選中但仍然存在於新資料中的客戶IDs
-      if (selected.length > 0) {
-        const existingIds = data.map(customer => customer.id);
-        const stillExistingSelectedIds = selected.filter(id => existingIds.includes(id));
-        onSelectedChange(stillExistingSelectedIds);
-      }
-
       // 回報總數變化
       if (onTotalCountChange) {
         onTotalCountChange(data.length);
@@ -96,26 +84,6 @@ const CustomerList: React.FC<CustomerListProps> = ({
     setCustomers(allCustomers.slice(startIndex, endIndex));
   };
 
-  // 處理全選/取消全選
-  const handleSelectAll = () => {
-    if (selected.length === customers.length) {
-      // 如果已全選，則取消全選
-      onSelectedChange([]);
-    } else {
-      // 否則全選當前頁的客戶
-      onSelectedChange(customers.map(customer => customer.id));
-    }
-  };
-
-  // 處理單個客戶選擇
-  const handleSelectCustomer = (id: string) => {
-    if (selected.includes(id)) {
-      onSelectedChange(selected.filter(selectedId => selectedId !== id));
-    } else {
-      onSelectedChange([...selected, id]);
-    }
-  };
-
   const isMobile = useIsMobile()
 
   return (
@@ -126,8 +94,6 @@ const CustomerList: React.FC<CustomerListProps> = ({
         <CustomerListMobile
           allCustomers={customers} // 修復：傳入分頁後的資料，而非全部資料
           loading={loading}
-          selected={selected}
-          onToggleSelect={handleSelectCustomer}
           onCustomerClick={onCustomerClick}
           error={loadError}
         />
@@ -136,17 +102,11 @@ const CustomerList: React.FC<CustomerListProps> = ({
         <table className="w-full">
           <thead>
             <tr className="bg-muted/[0.5]">
-              <th className="p-3 font-medium w-10">
-                <Checkbox
-                  checked={customers.length > 0 && selected.length === customers.length}
-                  onCheckedChange={handleSelectAll}
-                  aria-label="全選"
-                />
-              </th>
               <th className="p-3 font-medium text-left w-32 min-w-[120px]">客戶姓名</th>
               <th className="p-3 font-medium text-left w-32 min-w-[120px]">電話</th>
               <th className="p-3 font-medium text-left w-32 min-w-[120px]">地區</th>
               <th className="p-3 font-medium text-left">地址</th>
+              <th className="p-3 font-medium text-left w-28 min-w-[100px]">最近購買</th>
               <th className="p-3 font-medium text-center w-24 min-w-[80px]">購買次數</th>
               <th className="p-3 font-medium text-left">購買商品</th>
             </tr>
@@ -171,13 +131,6 @@ const CustomerList: React.FC<CustomerListProps> = ({
                   className="border-t hover:bg-muted/[0.2] transition-colors cursor-pointer data-[state=selected]:bg-muted"
                   onClick={() => onCustomerClick(customer)}
                 >
-                  <td className="p-3 text-center" onClick={(e) => e.stopPropagation()}>
-                    <Checkbox
-                      checked={selected.includes(customer.id)}
-                      onCheckedChange={() => handleSelectCustomer(customer.id)}
-                      aria-label={`選擇客戶 ${customer.name}`}
-                    />
-                  </td>
                   <td className="p-3">{customer.name}</td>
                   <td className="p-3">
                     {customer.phone}
@@ -187,9 +140,10 @@ const CustomerList: React.FC<CustomerListProps> = ({
                   <td className="p-3 truncate max-w-[300px]" title={customer.address}>
                     {customer.address}
                   </td>
+                  <td className="p-3 whitespace-nowrap">{formatOrderDate(customer.orderTime)}</td>
                   <td className="p-3 text-center">{customer.purchaseCount}</td>
-                  <td className="p-3 truncate max-w-[300px]" title={customer.purchasedItems.join(', ')}>
-                    {customer.purchasedItems.join(', ')}
+                  <td className="p-3 truncate max-w-[300px]" title={formatPurchasedItems(customer)}>
+                    {formatPurchasedItems(customer)}
                   </td>
                 </tr>
               ))

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import {
   Dialog,
   DialogContent,
@@ -9,10 +9,9 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
-import { CustomerWithStats, CustomerOrder } from '../types/customer';
-import { fetchCustomerOrders } from '../services/customerService';
-import { useToast } from '@/hooks/use-toast';
-import { Phone, MapPin, Calendar, Package, CreditCard } from 'lucide-react';
+import { CustomerWithStats } from '../types/customer';
+import { formatOrderDate, formatPurchasedItems } from '../services/customerService';
+import { Phone, MapPin, Package, CreditCard } from 'lucide-react';
 
 interface CustomerDetailProps {
   customer: CustomerWithStats | null;
@@ -21,52 +20,7 @@ interface CustomerDetailProps {
 }
 
 const CustomerDetail: React.FC<CustomerDetailProps> = ({ customer, open, onClose }) => {
-  const [orders, setOrders] = useState<CustomerOrder[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [historyError, setHistoryError] = useState('');
-  const { toast } = useToast();
-
-  useEffect(() => {
-    if (customer && open) {
-      setOrders([]);
-      setHistoryError('');
-      loadCustomerOrders(customer.normalizedPhone ?? customer.phone);
-    }
-  }, [customer, open]);
-
-  const loadCustomerOrders = async (phone: string) => {
-    setLoading(true);
-    setHistoryError('');
-    try {
-      const customerOrders = await fetchCustomerOrders(phone);
-      setOrders(customerOrders);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '客戶訂單歷史目前無法讀取，請重新載入。';
-      setOrders([]);
-      setHistoryError(message);
-      toast({
-        title: '錯誤',
-        description: message,
-        variant: 'destructive',
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   if (!customer) {return null;}
-
-  // 格式化日期
-  const formatDate = (dateStr: string) => {
-    if (!dateStr) {return '';}
-    try {
-      const date = new Date(dateStr);
-      if (isNaN(date.getTime())) {return dateStr;}
-      return date.toLocaleDateString('zh-TW');
-    } catch (e) {
-      return dateStr;
-    }
-  };
 
   return (
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
@@ -110,61 +64,32 @@ const CustomerDetail: React.FC<CustomerDetailProps> = ({ customer, open, onClose
             <div className="flex items-start space-x-2 col-span-1 md:col-span-2">
               <Package className="h-4 w-4 text-muted-foreground mt-1" />
               <span className="font-medium">購買商品：</span>
-              <span className="flex-1">{customer.purchasedItems.join('、')}</span>
+              <span className="flex-1">{formatPurchasedItems(customer)}</span>
             </div>
           </div>
 
-          {customer.sourceRecords?.length ? (
-            <>
-              <Separator />
-              <section aria-labelledby="customer-source-records-title" className="space-y-3">
-                <h3 id="customer-source-records-title" className="text-lg font-semibold">客戶名單來源紀錄</h3>
-                {customer.sourceRecords.map((record) => (
-                  <article key={record.rowId} className="space-y-1 rounded border p-3 text-sm">
-                    <p>{record.name || customer.name}｜電話：{record.phone || customer.phone}</p>
-                    {record.orderTime && <p>日期：{formatDate(record.orderTime)}</p>}
-                    {record.deliveryMethod && <p>取貨方式：{record.deliveryMethod}</p>}
-                    {record.address && <p>地址：{record.address}</p>}
-                    {record.items && <p>品項：{record.items}</p>}
-                  </article>
-                ))}
-              </section>
-            </>
-          ) : null}
-
           <Separator />
 
-          {/* 訂單歷史 */}
-          <div>
-            <h3 className="text-lg font-semibold mb-4">訂單歷史</h3>
-
-            {historyError ? (
-              <p role="alert" className="text-destructive">{historyError}</p>
-            ) : loading ? (
-              <div className="text-center py-4">載入訂單歷史中...</div>
-            ) : orders.length === 0 ? (
-              <div className="text-center py-4 text-muted-foreground">無訂單歷史記錄</div>
-            ) : (
-              <div className="space-y-4">
-                {orders.map((order, index) => (
-                  <div key={order.id} className="border rounded-lg p-4 bg-muted/[0.2]">
-                    <div className="flex justify-between items-start mb-2">
-                      <div className="font-semibold">訂單 #{index + 1}</div>
-                      <div className="text-sm text-muted-foreground">{formatDate(order.orderTime)}</div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-2 text-sm">
-                      <div className="flex items-start space-x-2">
-                        <Package className="h-4 w-4 text-muted-foreground mt-1" />
-                        <span className="font-medium">購買項目：</span>
-                        <span className="flex-1">{order.items}</span>
-                      </div>
-                    </div>
+          {/* 購買歷史：客戶名單工作表的原始紀錄，新到舊 */}
+          <section aria-labelledby="customer-history-title" className="space-y-3">
+            <h3 id="customer-history-title" className="text-lg font-semibold">購買歷史</h3>
+            {customer.sourceRecords?.length ? (
+              customer.sourceRecords.map((record) => (
+                <article key={record.rowId} className="space-y-1 rounded-lg border bg-muted/[0.2] p-3 text-sm">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-medium">{formatOrderDate(record.orderTime) || '日期不明'}</span>
+                    {record.deliveryMethod && <span className="text-muted-foreground">{record.deliveryMethod}</span>}
                   </div>
-                ))}
-              </div>
+                  {record.items && <p>品項：{record.items}</p>}
+                  {record.name && record.name !== customer.name && <p className="text-muted-foreground">當次姓名：{record.name}</p>}
+                  {record.phone && record.phone !== customer.phone && <p className="text-muted-foreground">當次電話：{record.phone}</p>}
+                  {record.address && record.address !== customer.address && <p className="text-muted-foreground">當次地址：{record.address}</p>}
+                </article>
+              ))
+            ) : (
+              <p className="py-4 text-center text-muted-foreground">無購買紀錄</p>
             )}
-          </div>
+          </section>
         </div>
 
         <DialogFooter>
