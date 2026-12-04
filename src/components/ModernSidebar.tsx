@@ -23,15 +23,8 @@ export type PageMode = 'orders' | 'customers' | 'products' | 'delivery-settings'
 interface ModernSidebarProps {
   pageMode: PageMode;
   onPageModeChange: (mode: PageMode) => void;
-  orderStats?: {
-    total: number;
-    pending: number;
-    completed: number;
-  };
-  customerStats?: {
-    total: number;
-    active: number;
-  };
+  orderStats?: { total: number };
+  customerStats?: { total: number };
   className?: string;
 }
 
@@ -57,6 +50,9 @@ interface SidebarContentProps {
   onItemSelected: () => void;
 }
 
+const SIDEBAR_TITLE = '蘿蔔糕訂單系統';
+const SIDEBAR_SUBTITLE = '管理後台';
+
 const formatCompactBadge = (count: number) => (count > 99 ? '99+' : String(count));
 
 const SidebarContent: React.FC<SidebarContentProps> = ({
@@ -77,8 +73,8 @@ const SidebarContent: React.FC<SidebarContentProps> = ({
         <div className="flex min-w-0 items-center justify-between gap-2">
           {showFullContent && (
             <div className="min-w-0 flex-1">
-              <h2 className="whitespace-normal break-words text-lg font-bold text-foreground">蘿蔔糕訂單系統</h2>
-              <p className="text-xs text-muted-foreground">管理後台</p>
+              <h2 className="whitespace-normal break-words text-lg font-bold text-foreground">{SIDEBAR_TITLE}</h2>
+              <p className="text-xs text-muted-foreground">{SIDEBAR_SUBTITLE}</p>
             </div>
           )}
           <Button
@@ -191,7 +187,6 @@ const ModernSidebar: React.FC<ModernSidebarProps> = ({
     }
   });
   const [isMobileOpen, setIsMobileOpen] = useState(false);
-  const [isContentScrolled, setIsContentScrolled] = useState(false);
   
   // 滾動感知邏輯
   const scrollState = useScrollAwareMenu({
@@ -211,18 +206,8 @@ const ModernSidebar: React.FC<ModernSidebarProps> = ({
     }
   }, [isCollapsed]);
 
-  // 監聽主內容區域的滾動狀態
-  useEffect(() => {
-    const handleScroll = () => {
-      const scrolled = window.scrollY > 20;
-      setIsContentScrolled(scrolled);
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    handleScroll(); // 初始檢查
-    
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
+  // 內容是否已捲離頂部（由 hook 統一監聽 scroll）
+  const isContentScrolled = scrollState.isScrolledPastTop;
 
   const menuItems: MenuItem[] = [
     {
@@ -238,7 +223,7 @@ const ModernSidebar: React.FC<ModernSidebarProps> = ({
       id: 'customers' as const,
       label: '客戶資料',
       icon: Users,
-      badge: customerStats?.total || 0,
+      badge: customerStats?.total,
       badgeLabel: '客戶總數',
       description: '管理客戶資訊',
       onClick: () => onPageModeChange('customers')
@@ -260,14 +245,12 @@ const ModernSidebar: React.FC<ModernSidebarProps> = ({
           "w-12 h-12 rounded-full shadow-lg backdrop-blur-sm",
           // 動態位置：根據滾動狀態調整
           scrollState.isVisible 
-            ? "top-4 left-4 translate-y-0 opacity-100" 
-            : "-top-16 left-4 -translate-y-2 opacity-0",
+            ? "top-4 left-4 translate-y-0 opacity-100 hover:scale-105 active:scale-95"
+            : "-top-16 left-4 -translate-y-full scale-90 opacity-0",
           // 背景樣式：根據內容滾動狀態調整
           isContentScrolled 
             ? "bg-primary/90 hover:bg-primary border border-primary/20" 
-            : "bg-background/80 hover:bg-accent border border-border/50",
-          // 確保不會遮擋內容
-          "hover:scale-105 active:scale-95"
+            : "bg-background/80 hover:bg-accent border border-border/50"
         )}
         onClick={() => setIsMobileOpen(true)}
         aria-label="開啟選單"
@@ -275,12 +258,6 @@ const ModernSidebar: React.FC<ModernSidebarProps> = ({
         aria-haspopup="dialog"
         tabIndex={scrollState.isVisible ? undefined : -1}
         aria-hidden={scrollState.isVisible ? undefined : true}
-        style={{
-          // 使用 transform 而非 top 來優化性能
-          transform: scrollState.isVisible 
-            ? 'translateY(0) scale(1)' 
-            : 'translateY(-100%) scale(0.9)'
-        }}
       >
         <Menu className={cn(
           "h-5 w-5 transition-colors duration-200",

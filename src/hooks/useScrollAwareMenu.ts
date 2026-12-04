@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 interface UseScrollAwareMenuOptions {
   /** 隱藏按鈕的滾動閾值（像素） */
@@ -24,7 +24,11 @@ interface ScrollState {
   isAtTop: boolean;
   /** 是否正在滾動 */
   isScrolling: boolean;
+  /** 是否已捲動超過頂部門檻（scrollY > 20） */
+  isScrolledPastTop: boolean;
 }
+
+const SCROLLED_PAST_TOP_THRESHOLD = 20;
 
 const useScrollAwareMenu = (options: UseScrollAwareMenuOptions = {}): ScrollState => {
   const {
@@ -40,86 +44,96 @@ const useScrollAwareMenu = (options: UseScrollAwareMenuOptions = {}): ScrollStat
     scrollY: 0,
     scrollDirection: 'none',
     isAtTop: true,
-    isScrolling: false
+    isScrolling: false,
+    isScrolledPastTop: false
   });
 
-  const [hideTimer, setHideTimer] = useState<NodeJS.Timeout | null>(null);
-  const [lastScrollY, setLastScrollY] = useState(0);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastScrollYRef = useRef(0);
 
-  const updateScrollState = useCallback(() => {
-    const currentScrollY = window.scrollY;
-    const scrollDelta = Math.abs(currentScrollY - lastScrollY);
-    
-    // 如果滾動距離太小，不更新狀態
-    if (scrollDelta < minScrollDistance && currentScrollY !== 0) {
-      return;
-    }
-
-    const direction = currentScrollY > lastScrollY ? 'down' : currentScrollY < lastScrollY ? 'up' : 'none';
-    const isAtTop = currentScrollY <= 10;
-
-    let isVisible = true;
-
-    // 決定按鈕可見性的邏輯
-    if (hideAtTop && isAtTop) {
-      // 在頁面頂部時隱藏按鈕
-      isVisible = false;
-    } else if (direction === 'down' && currentScrollY > hideThreshold) {
-      // 向下滾動且超過隱藏閾值時隱藏
-      isVisible = false;
-    } else if (direction === 'up' && currentScrollY > showThreshold) {
-      // 向上滾動且超過顯示閾值時顯示
-      isVisible = true;
-    } else if (currentScrollY <= showThreshold) {
-      // 接近頂部時根據 hideAtTop 設定決定
-      isVisible = !hideAtTop;
-    }
-
-    setScrollState(prev => ({
-      ...prev,
-      scrollY: currentScrollY,
-      scrollDirection: direction,
-      isAtTop,
-      isVisible,
-      isScrolling: true
-    }));
-
-    setLastScrollY(currentScrollY);
-
-    // 清除之前的計時器
-    if (hideTimer) {
-      clearTimeout(hideTimer);
-    }
-
-    // 設置新的計時器來標記滾動結束
-    const newTimer = setTimeout(() => {
-      setScrollState(prev => ({ ...prev, isScrolling: false }));
-    }, hideDelay);
-
-    setHideTimer(newTimer);
-  }, [lastScrollY, hideThreshold, showThreshold, hideDelay, hideAtTop, minScrollDistance, hideTimer]);
+  // 值沒有變化時回傳原物件，避免不必要的重新渲染
+  const applyState = (patch: Partial<ScrollState>) => {
+    setScrollState(prev => {
+      const changed = (Object.keys(patch) as (keyof ScrollState)[]).some(key => prev[key] !== patch[key]);
+      return changed ? { ...prev, ...patch } : prev;
+    });
+  };
 
   useEffect(() => {
     // 初始化滾動位置
     const initialScrollY = window.scrollY;
-    setLastScrollY(initialScrollY);
-    setScrollState(prev => ({
-      ...prev,
+    lastScrollYRef.current = initialScrollY;
+    applyState({
       scrollY: initialScrollY,
       isAtTop: initialScrollY <= 10,
-      isVisible: hideAtTop ? initialScrollY > 10 : true
-    }));
+      isVisible: hideAtTop ? initialScrollY > 10 : true,
+      isScrolledPastTop: initialScrollY > SCROLLED_PAST_TOP_THRESHOLD
+    });
 
-    // 使用 passive 事件監聽器優化性能
+    const updateScrollState = () => {
+      const currentScrollY = window.scrollY;
+      const lastScrollY = lastScrollYRef.current;
+      const scrollDelta = Math.abs(currentScrollY - lastScrollY);
+      const isScrolledPastTop = currentScrollY > SCROLLED_PAST_TOP_THRESHOLD;
+
+      // 如果滾動距離太小，不更新其他狀態（僅同步是否已捲離頂部）
+      if (scrollDelta < minScrollDistance && currentScrollY !== 0) {
+        applyState({ isScrolledPastTop });
+        return;
+      }
+
+      const direction = currentScrollY > lastScrollY ? 'down' : currentScrollY < lastScrollY ? 'up' : 'none';
+      const isAtTop = currentScrollY <= 10;
+
+      let isVisible = true;
+
+      // 決定按鈕可見性的邏輯
+      if (hideAtTop && isAtTop) {
+        // 在頁面頂部時隱藏按鈕
+        isVisible = false;
+      } else if (direction === 'down' && currentScrollY > hideThreshold) {
+        // 向下滾動且超過隱藏閾值時隱藏
+        isVisible = false;
+      } else if (direction === 'up' && currentScrollY > showThreshold) {
+        // 向上滾動且超過顯示閾值時顯示
+        isVisible = true;
+      } else if (currentScrollY <= showThreshold) {
+        // 接近頂部時根據 hideAtTop 設定決定
+        isVisible = !hideAtTop;
+      }
+
+      applyState({
+        scrollY: currentScrollY,
+        scrollDirection: direction,
+        isAtTop,
+        isVisible,
+        isScrolling: true,
+        isScrolledPastTop
+      });
+
+      lastScrollYRef.current = currentScrollY;
+
+      // 清除之前的計時器，設置新的計時器來標記滾動結束
+      if (hideTimerRef.current) {
+        clearTimeout(hideTimerRef.current);
+      }
+      hideTimerRef.current = setTimeout(() => {
+        applyState({ isScrolling: false });
+      }, hideDelay);
+    };
+
+    // 使用 passive 事件監聽器與 requestAnimationFrame 節流優化性能
     let ticking = false;
-    
+    let rafId: number | null = null;
+
     const handleScroll = () => {
       if (!ticking) {
-        requestAnimationFrame(() => {
+        ticking = true;
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
           updateScrollState();
           ticking = false;
         });
-        ticking = true;
       }
     };
 
@@ -127,11 +141,15 @@ const useScrollAwareMenu = (options: UseScrollAwareMenuOptions = {}): ScrollStat
 
     return () => {
       window.removeEventListener('scroll', handleScroll);
-      if (hideTimer) {
-        clearTimeout(hideTimer);
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+      }
+      if (hideTimerRef.current) {
+        clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
       }
     };
-  }, [updateScrollState, hideTimer, hideAtTop]);
+  }, [hideThreshold, showThreshold, hideDelay, hideAtTop, minScrollDistance]);
 
   return scrollState;
 };

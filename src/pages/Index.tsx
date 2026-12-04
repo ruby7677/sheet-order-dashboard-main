@@ -32,10 +32,7 @@ const PAGE_MODES: readonly PageMode[] = ['orders', 'customers', 'products', 'del
 const parsePageMode = (value: string | null): PageMode | null =>
   PAGE_MODES.find(mode => mode === value) ?? null;
 
-const Index: React.FC<{initialMode?:'orders'|'manual'}> = ({initialMode='orders'}) => {
-  // 檢測是否在 iframe 中
-  const [isInIframe, setIsInIframe] = useState(false);
-
+const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
   // 頁面模式：'orders'、'customers'、'delivery-settings' 或 'products'
   // 由網址 ?tab= 推導，缺少或不合法時使用 initialMode
   const [searchParams, setSearchParams] = useSearchParams();
@@ -191,9 +188,6 @@ const Index: React.FC<{initialMode?:'orders'|'manual'}> = ({initialMode='orders'
 
     updateStatsInitial();
     updateCustomerStats();
-
-    // 在預覽環境中也顯示側邊欄和頂部欄
-    setIsInIframe(false);
 
     // 處理來自父視窗的訊息
     const handleMessage = (event: MessageEvent) => {
@@ -423,27 +417,17 @@ const Index: React.FC<{initialMode?:'orders'|'manual'}> = ({initialMode='orders'
 
   return (
     <div className="min-h-screen bg-background flex">
-      {/* 側邊欄 - 只在非 iframe 模式下顯示 */}
-      {!isInIframe && (
-        <ModernSidebar
-          pageMode={pageMode}
-          onPageModeChange={setPageMode}
-          orderStats={{
-            total: stats.total,
-            pending: stats.processing,
-            completed: stats.selected
-          }}
-          customerStats={{
-            total: customerStats.total,
-            active: customerStats.active
-          }}
-        />
-      )}
+      {/* 側邊欄 */}
+      <ModernSidebar
+        pageMode={pageMode}
+        onPageModeChange={setPageMode}
+        orderStats={{ total: stats.total }}
+        customerStats={{ total: customerStats.total }}
+      />
 
       {/* 主內容區域 */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
-        {/* 只在非 iframe 模式下顯示頂部工具欄 */}
-        <main className={`flex-1 min-w-0 ${isInIframe ? 'p-3' : 'p-3 sm:p-6'}`}>
+        <main className="flex-1 min-w-0 p-3 sm:p-6">
 
         {/* 訂單頁面 */}
         {pageMode === 'orders' && (

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ModernSidebar from '../ModernSidebar';
 
-const { mockLogout, scrollMock } = vi.hoisted(() => ({ mockLogout: vi.fn(), scrollMock: { isVisible: true } }));
+const { mockLogout, scrollMock } = vi.hoisted(() => ({ mockLogout: vi.fn(), scrollMock: { isVisible: true, isScrolledPastTop: false } }));
 
 vi.mock('@/components/AuthProvider', () => ({
   useAuth: () => ({
@@ -12,19 +12,20 @@ vi.mock('@/components/AuthProvider', () => ({
 }));
 
 vi.mock('@/hooks/useScrollAwareMenu', () => ({
-  default: () => ({ isVisible: scrollMock.isVisible }),
+  default: () => ({ isVisible: scrollMock.isVisible, isScrolledPastTop: scrollMock.isScrolledPastTop }),
 }));
 
 const defaultProps = {
   pageMode: 'orders' as const,
   onPageModeChange: vi.fn(),
-  orderStats: { total: 12345678, pending: 678, completed: 901 },
-  customerStats: { total: 54321, active: 4321 },
+  orderStats: { total: 12345678 },
+  customerStats: { total: 54321 },
 };
 
 beforeEach(() => {
   mockLogout.mockClear();
   scrollMock.isVisible = true;
+  scrollMock.isScrolledPastTop = false;
   window.localStorage.clear();
   defaultProps.onPageModeChange.mockClear();
 });
@@ -99,7 +100,7 @@ describe('ModernSidebar', () => {
   });
 
   it('shows count badges in collapsed mode with 99+ cap, full aria-label and aria-hidden badge', () => {
-    render(<ModernSidebar {...defaultProps} orderStats={{ total: 12345, pending: 0, completed: 0 }} customerStats={{ total: 7, active: 0 }} />);
+    render(<ModernSidebar {...defaultProps} orderStats={{ total: 12345 }} customerStats={{ total: 7 }} />);
     fireEvent.click(screen.getByRole('button', { name: '收合側邊欄' }));
 
     const orders = screen.getByRole('button', { name: '訂單管理，訂單總數 12345' });
@@ -122,7 +123,7 @@ describe('ModernSidebar', () => {
   });
 
   it('does not render a collapsed badge when the count is zero', () => {
-    render(<ModernSidebar {...defaultProps} orderStats={{ total: 0, pending: 0, completed: 0 }} customerStats={{ total: 0, active: 0 }} />);
+    render(<ModernSidebar {...defaultProps} orderStats={{ total: 0 }} customerStats={{ total: 0 }} />);
     fireEvent.click(screen.getByRole('button', { name: '收合側邊欄' }));
     expect(screen.getByRole('button', { name: '訂單管理' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '客戶資料' })).toBeTruthy();
@@ -186,5 +187,31 @@ describe('ModernSidebar', () => {
     expect(trigger.getAttribute('tabindex')).toBe('-1');
     expect(trigger.getAttribute('aria-hidden')).toBe('true');
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('uses only class names (no inline transform) for the mobile menu button visibility', () => {
+    const { rerender } = render(<ModernSidebar {...defaultProps} />);
+    let trigger = screen.getByRole('button', { name: '開啟選單' });
+    expect(trigger.getAttribute('style') ?? '').not.toContain('transform');
+    expect(trigger.className).toContain('translate-y-0');
+    expect(trigger.className).toContain('opacity-100');
+
+    scrollMock.isVisible = false;
+    rerender(<ModernSidebar {...defaultProps} />);
+    trigger = screen.getByLabelText('開啟選單');
+    expect(trigger.getAttribute('style') ?? '').not.toContain('transform');
+    expect(trigger.className).toContain('-translate-y-full');
+    expect(trigger.className).toContain('scale-90');
+    expect(trigger.className).toContain('opacity-0');
+    expect(trigger.className).not.toContain('hover:scale-105');
+  });
+
+  it('switches the mobile menu button variant based on the hook scrolled state', () => {
+    const { rerender } = render(<ModernSidebar {...defaultProps} />);
+    expect(screen.getByRole('button', { name: '開啟選單' }).className).toContain('bg-background/80');
+
+    scrollMock.isScrolledPastTop = true;
+    rerender(<ModernSidebar {...defaultProps} />);
+    expect(screen.getByRole('button', { name: '開啟選單' }).className).toContain('bg-primary/90');
   });
 });

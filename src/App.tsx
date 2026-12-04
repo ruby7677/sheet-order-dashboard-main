@@ -1,5 +1,3 @@
-import ProductManagementPage from './pages/ProductManagementPage';
-import DeliveryDateSettingsPage from './pages/DeliveryDateSettingsPage';
 import React from 'react';
 import AdminRoutes from './routes/adminRoutes';
 import { Toaster } from "@/components/ui/toaster";
@@ -48,8 +46,8 @@ const App = () => (
             <Routes>
               <Route path="/" element={<ProtectedRoute><Index /></ProtectedRoute>} />
               <Route path="/manual-orders" element={<ProtectedRoute><Index initialMode="manual" /></ProtectedRoute>} />
-              <Route path="/products" element={<ProtectedRoute><ProductManagementPage /></ProtectedRoute>} />
-              <Route path="/delivery-settings" element={<ProtectedRoute><DeliveryDateSettingsPage /></ProtectedRoute>} />
+              <Route path="/products" element={<ProtectedRoute><Index initialMode="products" /></ProtectedRoute>} />
+              <Route path="/delivery-settings" element={<ProtectedRoute><Index initialMode="delivery-settings" /></ProtectedRoute>} />
               {AdminRoutes.map((route, idx) => (
                 <Route key={idx} path={route.path} element={route.element} />
               ))}
