@@ -22,6 +22,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { listSettingsProducts, saveSettingsProduct, deleteSettingsProduct, updateSettingsStock } from '@/services/settingsApi';
 import { ProductImageField } from '@/components/ProductImageField';
+import { ProcessImagesSection } from '@/components/ProcessImagesSection';
 import { getStockStatusLabel, getStockStatusVariant, STOCK_STATUS_OPTIONS, type StockStatus } from '@/utils/stockStatusUtils';
 
 interface Product {
@@ -253,6 +254,10 @@ const ProductManagementPage: React.FC = () => {
             )}
           </CardContent>
         </Card>
+
+        <div className="mt-6">
+          <ProcessImagesSection />
+        </div>
       </div>
 
       {/* 新增/編輯商品對話框 */}

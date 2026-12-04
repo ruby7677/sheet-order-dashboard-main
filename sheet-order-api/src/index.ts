@@ -9,7 +9,7 @@ import { CatalogService, CatalogError, visibleProducts } from './services/Catalo
 import { OrderConflict } from './services/OrderContract';
 import { parseOperationsPageQuery, safeOperationsPaginationError } from './services/OperationsPagination';
 import type { OperationsPageEnvelope } from './services/OperationsPagination';
-import {isWebp,productImageFileName,pruneOrphanProductImages,MAX_PRODUCT_IMAGE_BYTES,PRODUCT_ID_PATTERN}from './services/ProductImageService';
+import {isWebp,productImageFileName,pruneOrphanProductImages,MAX_PRODUCT_IMAGE_BYTES,PRODUCT_ID_PATTERN,PROCESS_IMAGE_SLOTS,PROCESS_SLOT_PATTERN,processImageKey}from './services/ProductImageService';
 import { bodyLimit } from 'hono/body-limit';
 import { fromHono } from 'chanfana';
 import { Hono } from 'hono';
@@ -44,6 +44,40 @@ app.post('/api/product-images/:id',bodyLimit({maxSize:MAX_PRODUCT_IMAGE_BYTES,on
  const file=productImageFileName(id,Date.now());
  try{await c.env.PRODUCT_IMAGES.put('products/'+file,bytes,{httpMetadata:{contentType:'image/webp'}});}catch{console.error('product_image_put_failed');return c.json({success:false,message:'圖片儲存暫時無法使用'},503);}
  return c.json({success:true,url:`${c.env.PRODUCT_IMAGE_BASE}/media/products/${file}`});
+});
+app.get('/api/process-images', async c => {
+  if (!c.env.PRODUCT_IMAGES || !c.env.PRODUCT_IMAGE_BASE) return c.json({ success: false, message: '圖片儲存尚未設定' }, 503);
+  const base = c.env.PRODUCT_IMAGE_BASE.replace(/\/+$/, '');
+  try {
+    const data = await Promise.all(PROCESS_IMAGE_SLOTS.map(async (item) => {
+      const head = await c.env.PRODUCT_IMAGES!.head(processImageKey(String(item.slot)));
+      return {
+        ...item,
+        url: `${base}/media/process/${item.slot}.webp`,
+        updated_at: head?.uploaded instanceof Date ? head.uploaded.toISOString() : null,
+      };
+    }));
+    return c.json({ success: true, data });
+  } catch {
+    console.error('process_image_list_failed');
+    return c.json({ success: false, message: '圖片儲存暫時無法使用' }, 503);
+  }
+});
+app.post('/api/process-images/:slot', bodyLimit({ maxSize: MAX_PRODUCT_IMAGE_BYTES, onError: c => c.json({ success: false, message: '圖片超過 2MB' }, 413) }), async c => {
+  const slot = c.req.param('slot');
+  if (!PROCESS_SLOT_PATTERN.test(slot)) return c.json({ success: false, message: '圖片位置不正確' }, 400);
+  if (!c.env.PRODUCT_IMAGES || !c.env.PRODUCT_IMAGE_BASE) return c.json({ success: false, message: '圖片儲存尚未設定' }, 503);
+  if ((c.req.header('Content-Type') || '').split(';')[0]?.trim().toLowerCase() !== 'image/webp') return c.json({ success: false, message: '圖片格式須為 WebP' }, 415);
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  if (!isWebp(bytes)) return c.json({ success: false, message: '圖片格式須為 WebP' }, 400);
+  const base = c.env.PRODUCT_IMAGE_BASE.replace(/\/+$/, '');
+  try {
+    await c.env.PRODUCT_IMAGES.put(processImageKey(slot), bytes, { httpMetadata: { contentType: 'image/webp' } });
+  } catch {
+    console.error('process_image_put_failed');
+    return c.json({ success: false, message: '圖片儲存暫時無法使用' }, 503);
+  }
+  return c.json({ success: true, slot: Number(slot), url: `${base}/media/process/${slot}.webp`, updated_at: new Date().toISOString() });
 });
 app.use('/api/settings/*', bodyLimit({maxSize:32768,onError:c=>c.json({success:false,message:'請求過大'},413)}));
 app.get('/api/settings/products', async c => {try {const s=await new CatalogService(c.env.CATALOG_DB).snapshot();return c.json({success:true,data:visibleProducts(s.products,true),revision:s.revision,read_only:s.read_only});}catch{return c.json({success:false,message:'目前商品設定無法讀取'},503);}});

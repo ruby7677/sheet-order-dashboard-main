@@ -1,4 +1,12 @@
 export const PRODUCT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+export const PROCESS_SLOT_PATTERN = /^[1-4]$/;
+export const PROCESS_IMAGE_SLOTS = [
+  { slot: 1, title: '優質食材', description: '精選新鮮白蘿蔔與在地優質食材' },
+  { slot: 2, title: '傳統工藝', description: '承襲古法，堅持手工製作工序' },
+  { slot: 3, title: '精心蒸製', description: '控制火候，蒸製出完美口感' },
+  { slot: 4, title: '現做現送', description: '新鮮製作，確保最佳品質' },
+] as const;
+export const processImageKey = (slot: string): string => `process/${slot}.webp`;
 export const MAX_PRODUCT_IMAGE_BYTES = 2 * 1024 * 1024;
 const ascii = (bytes: Uint8Array, from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
 export function isWebp(bytes: Uint8Array): boolean {

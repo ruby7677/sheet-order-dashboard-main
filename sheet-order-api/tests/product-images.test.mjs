@@ -100,6 +100,40 @@ try {
     body: JSON.stringify({ product: { name: 'Item', price: 100, stock_quantity: 5, stock_status: 'available', is_active: true }, expected_revision: 1 }),
   }, saveEnv);
   assert.equal(saveRes.status, 200, await saveRes.text());
+
+  // Process images GET/POST tests.
+  const processUnauth = await app.request('https://admin-api.internal/api/process-images', { headers: { Origin: 'https://dashboard.example.invalid' } }, env);
+  assert.equal(processUnauth.status, 401);
+  assert.equal((await app.request('https://admin-api.internal/api/process-images', { headers: { Origin: 'https://dashboard.example.invalid', 'Cf-Access-Jwt-Assertion': token } }, { ...env, PRODUCT_IMAGES: undefined })).status, 503);
+
+  const headMap = new Map([['process/2.webp', { uploaded: new Date('2026-12-04T03:00:00.000Z') }]]);
+  const procEnv = { ...env, PRODUCT_IMAGES: { ...env.PRODUCT_IMAGES, head: async (k) => headMap.get(k) ?? null } };
+  const listRes = await app.request('https://admin-api.internal/api/process-images', { headers: { Origin: 'https://dashboard.example.invalid', 'Cf-Access-Jwt-Assertion': token } }, procEnv);
+  assert.equal(listRes.status, 200);
+  const listJson = await listRes.json();
+  assert.equal(listJson.data.length, 4);
+  assert.equal(listJson.data[0].updated_at, null);
+  assert.equal(listJson.data[1].updated_at, '2026-12-04T03:00:00.000Z');
+  assert.equal(listJson.data[1].url, 'https://img.example.invalid/media/process/2.webp');
+
+  const postProc = (slot, body, type = 'image/webp', e = procEnv) => app.request('https://admin-api.internal/api/process-images/' + slot, { method: 'POST', headers: { Origin: 'https://dashboard.example.invalid', 'Cf-Access-Jwt-Assertion': token, 'Content-Type': type }, body }, e);
+  assert.equal((await app.request('https://admin-api.internal/api/process-images/1', { method: 'POST', headers: { Origin: 'https://dashboard.example.invalid', 'Content-Type': 'image/webp' }, body: webp() }, procEnv)).status, 401);
+  for (const s of ['0', '5', 'abc']) assert.equal((await postProc(s, webp())).status, 400);
+  assert.equal((await postProc('1', webp(), 'image/png')).status, 415);
+  assert.equal((await postProc('1', new TextEncoder().encode('not-webp'))).status, 400);
+  assert.equal((await postProc('1', webp('VP8 ', 2 * 1024 * 1024 + 1))).status, 413);
+  assert.equal((await postProc('1', webp(), 'image/webp', { ...procEnv, PRODUCT_IMAGES: undefined })).status, 503);
+  assert.equal((await postProc('1', webp(), 'image/webp', { ...procEnv, PRODUCT_IMAGES: { put: async () => { throw new Error('r2 down'); } } })).status, 503);
+
+  puts.length = 0;
+  const procOk = await postProc('2', webp('VP8X', 96));
+  assert.equal(procOk.status, 200);
+  const procJson = await procOk.json();
+  assert.equal(puts.length, 1);
+  assert.equal(puts[0].key, 'process/2.webp');
+  assert.equal(procJson.slot, 2);
+  assert.equal(procJson.url, 'https://img.example.invalid/media/process/2.webp');
+  assert.ok(typeof procJson.updated_at === 'string' && procJson.updated_at.length > 0);
   console.log('PASS: product image WebP validation, auth, size/type/id guards, R2 key, URL and orphan pruning.');
 } finally {
   if (path.resolve(temp).startsWith(path.resolve(os.tmpdir()) + path.sep) && path.basename(temp).startsWith('lopokao-product-image-test-')) fs.rmSync(temp, { recursive: true, force: true });

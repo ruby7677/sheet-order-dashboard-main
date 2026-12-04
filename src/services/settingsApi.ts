@@ -61,6 +61,21 @@ export async function uploadProductImage(productId:string,image:Blob):Promise<st
   if(!response.ok||!result.success||typeof result.url!=='string')throw new Error(result.message||'圖片上傳失敗');
   return result.url;
 }
+export interface ProcessImageSlot {
+  slot: number; title: string; description: string; url: string; updated_at: string | null;
+}
+export async function listProcessImages(): Promise<ProcessImageSlot[]> {
+  const response = await adminFetch('/api/process-images');
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.success || !Array.isArray(result.data)) throw new Error(result.message || '無法載入工藝照片');
+  return result.data;
+}
+export async function uploadProcessImage(slot: number, image: Blob): Promise<Pick<ProcessImageSlot, 'slot' | 'url' | 'updated_at'>> {
+  const response = await adminFetch('/api/process-images/' + slot, { method: 'POST', headers: { 'Content-Type': 'image/webp' }, body: image });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.success || typeof result.url !== 'string') throw new Error(result.message || '圖片上傳失敗');
+  return { slot: Number(result.slot || slot), url: result.url, updated_at: typeof result.updated_at === 'string' ? result.updated_at : null };
+}
 export async function deleteSettingsProduct(id:string,expected:number):Promise<void>{await write('/settings/products/'+encodeURIComponent(id),'DELETE',{expected_revision:expected});}
 export async function updateSettingsStock(id:string,status:StockStatus,quantity:number,expected:number):Promise<void>{await write('/settings/products/'+encodeURIComponent(id),'PUT',{product:{stock_status:status==='out_of_stock'?'sold_out':status==='low_stock'?'limited':'available',stock_quantity:quantity},expected_revision:expected});}
 export async function saveDeliverySetting(settings:unknown,expected:number):Promise<void>{await write('/settings/delivery','PUT',{settings,expected_revision:expected});}
