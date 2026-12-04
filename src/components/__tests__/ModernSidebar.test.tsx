@@ -54,7 +54,7 @@ describe('ModernSidebar', () => {
     expect(screen.queryByText('蘿蔔糕訂單系統')).toBeNull();
     expect(screen.queryByText('訂單管理')).toBeNull();
     for (const label of ['訂單管理', '客戶資料', '待辦對帳', '商品設定', '到貨日期設定']) {
-      expect(screen.getByRole('button', { name: label })).toBeTruthy();
+      expect(screen.getByRole('button', { name: new RegExp(`^${label}`) })).toBeTruthy();
     }
 
     fireEvent.click(screen.getByRole('button', { name: '開啟選單' }));
@@ -96,6 +96,36 @@ describe('ModernSidebar', () => {
     fireEvent.click(within(mobileDialog).getByRole('button', { name: /到貨日期設定/ }));
     expect(defaultProps.onPageModeChange).toHaveBeenCalledWith('delivery-settings');
     await waitFor(() => expect(screen.getByRole('button', { name: '開啟選單' }).getAttribute('aria-expanded')).toBe('false'));
+  });
+
+  it('shows count badges in collapsed mode with 99+ cap, full aria-label and aria-hidden badge', () => {
+    render(<ModernSidebar {...defaultProps} orderStats={{ total: 12345, pending: 0, completed: 0 }} customerStats={{ total: 7, active: 0 }} />);
+    fireEvent.click(screen.getByRole('button', { name: '收合側邊欄' }));
+
+    const orders = screen.getByRole('button', { name: '訂單管理，訂單總數 12345' });
+    expect(orders.getAttribute('title')).toBe('訂單管理，訂單總數 12345');
+    const ordersBadge = within(orders).getByText('99+');
+    expect(ordersBadge.getAttribute('aria-hidden')).toBe('true');
+    expect(ordersBadge.className).toContain('absolute');
+    expect(ordersBadge.className).toContain('-top-1.5');
+    expect(ordersBadge.className).toContain('-right-2');
+    expect(ordersBadge.className).toContain('text-[10px]');
+    expect(ordersBadge.parentElement?.className).toContain('relative');
+
+    const customers = screen.getByRole('button', { name: '客戶資料，客戶總數 7' });
+    const customersBadge = within(customers).getByText('7');
+    expect(customersBadge.getAttribute('aria-hidden')).toBe('true');
+
+    // 無數量的項目不顯示徽章，aria-label 維持原標籤
+    const products = screen.getByRole('button', { name: '商品設定' });
+    expect(products.querySelector('[aria-hidden="true"]')).toBeNull();
+  });
+
+  it('does not render a collapsed badge when the count is zero', () => {
+    render(<ModernSidebar {...defaultProps} orderStats={{ total: 0, pending: 0, completed: 0 }} customerStats={{ total: 0, active: 0 }} />);
+    fireEvent.click(screen.getByRole('button', { name: '收合側邊欄' }));
+    expect(screen.getByRole('button', { name: '訂單管理' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '客戶資料' })).toBeTruthy();
   });
 
   it('marks only the active menu button with aria-current="page"', () => {
