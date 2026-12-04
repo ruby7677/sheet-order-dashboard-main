@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Button } from "@/components/ui/button";
 import { fetchCustomers, formatOrderDate, formatPurchasedItems } from '../services/customerService';
 import { CustomerWithStats } from '../types/customer';
@@ -21,67 +21,52 @@ const CustomerList: React.FC<CustomerListProps> = ({
   onCustomersChange,
   onTotalCountChange
 }) => {
-  const [customers, setCustomers] = useState<CustomerWithStats[]>([]);
   const [allCustomers, setAllCustomers] = useState<CustomerWithStats[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
+  const [page, setPage] = useState(1);
   const itemsPerPage = 20;
   const { toast } = useToast();
+  // 父層每次 render 都可能傳新的函式；用 ref 避免它觸發重新載入。
+  const onTotalCountChangeRef = useRef(onTotalCountChange);
+  onTotalCountChangeRef.current = onTotalCountChange;
 
-  // 載入客戶資料
+  // 篩選後資料變少時，頁碼自動落在最後一頁
+  const totalPages = Math.ceil(allCustomers.length / itemsPerPage);
+  const currentPage = Math.min(page, totalPages) || 1;
+  const customers = allCustomers.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+
+  // 篩選條件變更時重新載入；較慢的舊請求回來時忽略
   useEffect(() => {
-    reloadCustomers();
-  }, [filters]);
-
-  // 載入客戶的共用函式
-  const reloadCustomers = async () => {
+    let cancelled = false;
     setLoading(true);
     setLoadError('');
-    try {
-      const data = await fetchCustomers(filters, { forceRefresh: true });
-      setAllCustomers(data); // 儲存所有客戶
-      setTotalPages(Math.ceil(data.length / itemsPerPage)); // 計算總頁數
-
-      // 決定當前頁面
-      // 如果當前頁碼大於新的總頁數，則設為最後一頁
-      const newCurrentPage = currentPage > Math.ceil(data.length / itemsPerPage)
-        ? Math.ceil(data.length / itemsPerPage) || 1
-        : currentPage;
-
-      setCurrentPage(newCurrentPage);
-
-      // 顯示當前頁的資料
-      const startIndex = (newCurrentPage - 1) * itemsPerPage;
-      const endIndex = Math.min(startIndex + itemsPerPage, data.length);
-      setCustomers(data.slice(startIndex, endIndex));
-
-      // 回報總數變化
-      if (onTotalCountChange) {
-        onTotalCountChange(data.length);
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '客戶資料目前無法讀取，請重新載入。';
-      setLoadError(message);
-      toast({
-        title: '錯誤',
-        description: message,
-        variant: 'destructive',
+    fetchCustomers(filters, { forceRefresh: true })
+      .then((data) => {
+        if (cancelled) return;
+        setAllCustomers(data);
+        onTotalCountChangeRef.current?.(data.length);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const message = error instanceof Error ? error.message : '客戶資料目前無法讀取，請重新載入。';
+        setLoadError(message);
+        toast({
+          title: '錯誤',
+          description: message,
+          variant: 'destructive',
+        });
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
-    } finally {
-      setLoading(false);
-    }
-  };
+    return () => { cancelled = true; };
+  }, [filters, toast]);
 
   // 處理頁面變更
   const handlePageChange = (newPage: number) => {
     if (newPage < 1 || newPage > totalPages) {return;}
-
-    setCurrentPage(newPage);
-    const startIndex = (newPage - 1) * itemsPerPage;
-    const endIndex = Math.min(startIndex + itemsPerPage, allCustomers.length);
-    setCustomers(allCustomers.slice(startIndex, endIndex));
+    setPage(newPage);
   };
 
   const isMobile = useIsMobile()
