@@ -3,6 +3,7 @@ import ManualOrderPage from './ManualOrderPage';
 import ProductManagementPage from './ProductManagementPage';
 import DeliveryDateSettingsPage from './DeliveryDateSettingsPage';
 import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import Dashboard from '@/components/Dashboard';
 import CustomerDashboard from '@/components/CustomerDashboard';
@@ -13,7 +14,7 @@ import CustomerList from '@/components/CustomerList';
 import OrderDetail from '@/components/OrderDetail';
 import CustomerDetail from '@/components/CustomerDetail';
 import CompactControlPanel from '@/components/CompactControlPanel';
-import ModernSidebar from '@/components/ModernSidebar';
+import ModernSidebar, { type PageMode } from '@/components/ModernSidebar';
 import ScrollToTopButton from '@/components/ScrollToTopButton';
 import DuplicateOrdersDialog from '@/components/DuplicateOrdersDialog';
 import { Order, PaymentStatus, OrderItem } from '@/types/order';
@@ -27,12 +28,33 @@ import { downloadQuickStoreXlsx } from '@/utils/exportQuickStoreXlsx';
 import { Download, Printer, AlertTriangle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
+const PAGE_MODES: readonly PageMode[] = ['orders', 'customers', 'products', 'delivery-settings', 'operations', 'manual'];
+const parsePageMode = (value: string | null): PageMode | null =>
+  PAGE_MODES.find(mode => mode === value) ?? null;
+
 const Index: React.FC<{initialMode?:'orders'|'manual'}> = ({initialMode='orders'}) => {
   // 檢測是否在 iframe 中
   const [isInIframe, setIsInIframe] = useState(false);
 
   // 頁面模式：'orders'、'customers'、'delivery-settings' 或 'products'
-  const [pageMode, setPageMode] = useState<'orders' | 'customers' | 'products' | 'delivery-settings' | 'operations' | 'manual'>(initialMode);
+  // 由網址 ?tab= 推導，缺少或不合法時使用 initialMode
+  const [searchParams, setSearchParams] = useSearchParams();
+  const pageMode: PageMode = parsePageMode(searchParams.get('tab')) ?? initialMode;
+  const pageModeRef = useRef<PageMode>(pageMode);
+  pageModeRef.current = pageMode;
+  // push 新歷史紀錄並保留其他參數；模式相同時不寫入
+  const setPageMode = (mode: PageMode) => {
+    if (pageModeRef.current === mode) return;
+    pageModeRef.current = mode;
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      next.set('tab', mode);
+      return next;
+    });
+  };
+  // message 事件 effect 內的閉包可能過期，透過 ref 取得最新版本
+  const setPageModeRef = useRef(setPageMode);
+  setPageModeRef.current = setPageMode;
 
   // 訂單相關狀態
   // 已選擇訂單 id 陣列
@@ -183,7 +205,7 @@ const Index: React.FC<{initialMode?:'orders'|'manual'}> = ({initialMode='orders'
 
       if (event.data && typeof event.data === 'object' && event.data.type === 'SET_PAGE_MODE') {
         if (event.data.mode === 'orders' || event.data.mode === 'customers') {
-          setPageMode(event.data.mode);
+          setPageModeRef.current(event.data.mode);
         }
       }
     };

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ModernSidebar from '../ModernSidebar';
 
-const { mockLogout } = vi.hoisted(() => ({ mockLogout: vi.fn() }));
+const { mockLogout, scrollMock } = vi.hoisted(() => ({ mockLogout: vi.fn(), scrollMock: { isVisible: true } }));
 
 vi.mock('@/components/AuthProvider', () => ({
   useAuth: () => ({
@@ -12,7 +12,7 @@ vi.mock('@/components/AuthProvider', () => ({
 }));
 
 vi.mock('@/hooks/useScrollAwareMenu', () => ({
-  default: () => ({ isVisible: true }),
+  default: () => ({ isVisible: scrollMock.isVisible }),
 }));
 
 const defaultProps = {
@@ -24,6 +24,8 @@ const defaultProps = {
 
 beforeEach(() => {
   mockLogout.mockClear();
+  scrollMock.isVisible = true;
+  window.localStorage.clear();
   defaultProps.onPageModeChange.mockClear();
 });
 
@@ -77,7 +79,7 @@ describe('ModernSidebar', () => {
     expect(largeCounter.className).toContain('shrink-0');
     expect(menuTitle.className).not.toMatch(/truncate|text-ellipsis|whitespace-nowrap/);
 
-    const mobileNavigation = within(mobileDialog).getAllByRole('navigation', { name: '主選單' })[0];
+    const mobileNavigation = within(mobileDialog).getByRole('navigation', { name: '主選單（行動版）' });
     expect(mobileNavigation.className).toContain('flex-1');
     expect(mobileNavigation.className).toContain('min-h-0');
     const sidebarLayout = mobileNavigation.firstElementChild as HTMLElement;
@@ -94,5 +96,65 @@ describe('ModernSidebar', () => {
     fireEvent.click(within(mobileDialog).getByRole('button', { name: /到貨日期設定/ }));
     expect(defaultProps.onPageModeChange).toHaveBeenCalledWith('delivery-settings');
     await waitFor(() => expect(screen.getByRole('button', { name: '開啟選單' }).getAttribute('aria-expanded')).toBe('false'));
+  });
+
+  it('marks only the active menu button with aria-current="page"', () => {
+    render(<ModernSidebar {...defaultProps} pageMode="customers" />);
+
+    const current = screen.getAllByRole('button', { name: /客戶資料/ }).filter(b => b.getAttribute('aria-current') === 'page');
+    expect(current.length).toBeGreaterThan(0);
+    const orders = screen.getAllByRole('button', { name: /訂單管理/ });
+    for (const button of orders) {
+      expect(button.hasAttribute('aria-current')).toBe(false);
+    }
+  });
+
+  it('does not nest a navigation role inside the nav landmarks and distinguishes their names', () => {
+    render(<ModernSidebar {...defaultProps} />);
+
+    expect(screen.getAllByRole('navigation', { name: '主選單' })).toHaveLength(1);
+    expect(document.querySelectorAll('[role="navigation"]').length).toBe(0);
+  });
+
+  it('remembers the collapsed state in localStorage', () => {
+    const { unmount } = render(<ModernSidebar {...defaultProps} />);
+    expect(window.localStorage.getItem('admin-sidebar-collapsed')).toBe('false');
+
+    fireEvent.click(screen.getByRole('button', { name: '收合側邊欄' }));
+    expect(window.localStorage.getItem('admin-sidebar-collapsed')).toBe('true');
+    unmount();
+
+    render(<ModernSidebar {...defaultProps} />);
+    expect(screen.getByRole('button', { name: '展開側邊欄' })).toBeTruthy();
+    expect(screen.queryByText('蘿蔔糕訂單系統')).toBeNull();
+  });
+
+  it('falls back to expanded when localStorage is unavailable', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('denied');
+    });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('denied');
+    });
+    render(<ModernSidebar {...defaultProps} />);
+    expect(screen.getByRole('button', { name: '收合側邊欄' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '收合側邊欄' }));
+    expect(screen.getByRole('button', { name: '展開側邊欄' })).toBeTruthy();
+  });
+
+  it('keeps the mobile menu button focusable while visible and removes it from tab order when hidden', () => {
+    const { rerender } = render(<ModernSidebar {...defaultProps} />);
+    let trigger = screen.getByRole('button', { name: '開啟選單' });
+    expect(trigger.hasAttribute('tabindex')).toBe(false);
+    expect(trigger.hasAttribute('aria-hidden')).toBe(false);
+    expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(trigger.hasAttribute('aria-controls')).toBe(false);
+
+    scrollMock.isVisible = false;
+    rerender(<ModernSidebar {...defaultProps} />);
+    trigger = screen.getByLabelText('開啟選單');
+    expect(trigger.getAttribute('tabindex')).toBe('-1');
+    expect(trigger.getAttribute('aria-hidden')).toBe('true');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 });

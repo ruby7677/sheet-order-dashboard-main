@@ -17,9 +17,11 @@ import { cn } from '@/lib/utils';
 import useScrollAwareMenu from '@/hooks/useScrollAwareMenu';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 
+export type PageMode = 'orders' | 'customers' | 'products' | 'delivery-settings' | 'operations' | 'manual';
+
 interface ModernSidebarProps {
-  pageMode: 'orders' | 'customers' | 'products' | 'delivery-settings' | 'operations' | 'manual';
-  onPageModeChange: (mode: 'orders' | 'customers' | 'products' | 'delivery-settings' | 'operations' | 'manual') => void;
+  pageMode: PageMode;
+  onPageModeChange: (mode: PageMode) => void;
   orderStats?: {
     total: number;
     pending: number;
@@ -32,79 +34,41 @@ interface ModernSidebarProps {
   className?: string;
 }
 
-const ModernSidebar: React.FC<ModernSidebarProps> = ({
+interface MenuItem {
+  id: PageMode;
+  label: string;
+  icon: typeof ShoppingBag;
+  badge?: number;
+  badgeLabel?: string;
+  description: string;
+  onClick: () => void;
+}
+
+interface SidebarContentProps {
+  menuItems: MenuItem[];
+  pageMode: PageMode;
+  showFullContent: boolean;
+  isCompact: boolean;
+  isCollapsed: boolean;
+  onToggleCollapsed: () => void;
+  userEmail?: string;
+  onLogout: () => void;
+  onItemSelected: () => void;
+}
+
+const SidebarContent: React.FC<SidebarContentProps> = ({
+  menuItems,
   pageMode,
-  onPageModeChange,
-  orderStats,
-  customerStats,
-  className
+  showFullContent,
+  isCompact,
+  isCollapsed,
+  onToggleCollapsed,
+  userEmail,
+  onLogout,
+  onItemSelected
 }) => {
-  const { user, logout } = useAuth();
-  const [isCollapsed, setIsCollapsed] = useState(false);
-  const [isMobileOpen, setIsMobileOpen] = useState(false);
-  const [isContentScrolled, setIsContentScrolled] = useState(false);
-  
-  // 滾動感知邏輯
-  const scrollState = useScrollAwareMenu({
-    hideThreshold: 80,
-    showThreshold: 40,
-    hideDelay: 200,
-    hideAtTop: false, // 在頂部也顯示按鈕
-    minScrollDistance: 5
-  });
-
-  // 監聽主內容區域的滾動狀態
-  useEffect(() => {
-    const handleScroll = () => {
-      const scrolled = window.scrollY > 20;
-      setIsContentScrolled(scrolled);
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    handleScroll(); // 初始檢查
-    
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
-  const menuItems: Array<{
-    id: ModernSidebarProps['pageMode'];
-    label: string;
-    icon: typeof ShoppingBag;
-    badge?: number;
-    badgeLabel?: string;
-    description: string;
-    onClick: () => void;
-  }> = [
-    {
-      id: 'orders' as const,
-      label: '訂單管理',
-      icon: ShoppingBag,
-      badge: orderStats?.total,
-      badgeLabel: '訂單總數',
-      description: '管理所有訂單',
-      onClick: () => onPageModeChange('orders')
-    },
-    {
-      id: 'customers' as const,
-      label: '客戶資料',
-      icon: Users,
-      badge: customerStats?.total || 0,
-      badgeLabel: '客戶總數',
-      description: '管理客戶資訊',
-      onClick: () => onPageModeChange('customers')
-    },
-    {id:'operations' as const,label:'待辦對帳',icon:FileText,description:'待確認操作與紀錄',onClick:()=>onPageModeChange('operations')},
-    {id:'products' as const,label:'商品設定',icon:Package,description:'商品資料與庫存',onClick:()=>onPageModeChange('products')},
-    {id:'delivery-settings' as const,label:'到貨日期設定',icon:Calendar,description:'前台可選到貨日期',onClick:()=>onPageModeChange('delivery-settings')},
-    {id:'manual' as const,label:'手抄單',icon:FileText,description:'管理員代客建立訂單',onClick:()=>onPageModeChange('manual')},
-  ];
-
-  const SidebarContent = () => {
-    const showFullContent = !isCollapsed || isMobileOpen;
-    const isCompact = isCollapsed && !isMobileOpen;
-
-    return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col" role="navigation" aria-label="主選單">
+  return (
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
       {/* 標題區域 */}
       <div className="shrink-0 p-4 border-b border-border/50">
         <div className="flex min-w-0 items-center justify-between gap-2">
@@ -117,7 +81,7 @@ const ModernSidebar: React.FC<ModernSidebarProps> = ({
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => setIsCollapsed(!isCollapsed)}
+            onClick={onToggleCollapsed}
             className="h-8 w-8 shrink-0 hidden lg:flex"
             aria-label={isCollapsed ? '展開側邊欄' : '收合側邊欄'}
           >
@@ -131,12 +95,13 @@ const ModernSidebar: React.FC<ModernSidebarProps> = ({
         {menuItems.map((item) => {
           const Icon = item.icon;
           const isActive = pageMode === item.id;
-          
+        
           return (
             <Button
               key={item.id}
               variant={isActive ? "default" : "ghost"}
               aria-label={isCompact ? item.label : undefined}
+              aria-current={isActive ? 'page' : undefined}
               title={isCompact ? item.label : undefined}
               className={cn(
                 "w-full min-w-0 whitespace-normal justify-start h-auto p-3 transition-all duration-200",
@@ -147,12 +112,12 @@ const ModernSidebar: React.FC<ModernSidebarProps> = ({
               )}
               onClick={() => {
                 item.onClick();
-                setIsMobileOpen(false);
+                onItemSelected();
               }}
             >
               <div className="flex w-full min-w-0 items-start gap-3">
                 <Icon className={cn("h-5 w-5 flex-shrink-0", isActive && "text-primary-foreground")} />
-                
+              
                 {showFullContent && (
                   <div className="min-w-0 flex-1 text-left">
                     <div className="flex min-w-0 items-start justify-between gap-2">
@@ -180,16 +145,92 @@ const ModernSidebar: React.FC<ModernSidebarProps> = ({
       </div>
 
       <div className="shrink-0 p-3 border-t border-border/50">
-        {showFullContent && <p className="text-xs text-muted-foreground truncate mb-2" title={user?.email}>{user?.email}</p>}
-        <Button type="button" variant="outline" className="w-full" onClick={logout} aria-label="登出管理後台" title="登出管理後台">
+        {showFullContent && <p className="text-xs text-muted-foreground truncate mb-2" title={userEmail}>{userEmail}</p>}
+        <Button type="button" variant="outline" className="w-full" onClick={onLogout} aria-label="登出管理後台" title="登出管理後台">
           <LogOut className="h-4 w-4" />
           {showFullContent && <span className="ml-2">登出</span>}
         </Button>
       </div>
 
     </div>
-    );
-  };
+  );
+};
+
+const SIDEBAR_COLLAPSED_KEY = 'admin-sidebar-collapsed';
+
+const ModernSidebar: React.FC<ModernSidebarProps> = ({
+  pageMode,
+  onPageModeChange,
+  orderStats,
+  customerStats,
+  className
+}) => {
+  const { user, logout } = useAuth();
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const [isContentScrolled, setIsContentScrolled] = useState(false);
+  
+  // 滾動感知邏輯
+  const scrollState = useScrollAwareMenu({
+    hideThreshold: 80,
+    showThreshold: 40,
+    hideDelay: 200,
+    hideAtTop: false, // 在頂部也顯示按鈕
+    minScrollDistance: 5
+  });
+
+  // 記住側邊欄收合狀態
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(isCollapsed));
+    } catch {
+      // 儲存失敗時忽略（例如隱私模式）
+    }
+  }, [isCollapsed]);
+
+  // 監聽主內容區域的滾動狀態
+  useEffect(() => {
+    const handleScroll = () => {
+      const scrolled = window.scrollY > 20;
+      setIsContentScrolled(scrolled);
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    handleScroll(); // 初始檢查
+    
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  const menuItems: MenuItem[] = [
+    {
+      id: 'orders' as const,
+      label: '訂單管理',
+      icon: ShoppingBag,
+      badge: orderStats?.total,
+      badgeLabel: '訂單總數',
+      description: '管理所有訂單',
+      onClick: () => onPageModeChange('orders')
+    },
+    {
+      id: 'customers' as const,
+      label: '客戶資料',
+      icon: Users,
+      badge: customerStats?.total || 0,
+      badgeLabel: '客戶總數',
+      description: '管理客戶資訊',
+      onClick: () => onPageModeChange('customers')
+    },
+    {id:'operations' as const,label:'待辦對帳',icon:FileText,description:'待確認操作與紀錄',onClick:()=>onPageModeChange('operations')},
+    {id:'products' as const,label:'商品設定',icon:Package,description:'商品資料與庫存',onClick:()=>onPageModeChange('products')},
+    {id:'delivery-settings' as const,label:'到貨日期設定',icon:Calendar,description:'前台可選到貨日期',onClick:()=>onPageModeChange('delivery-settings')},
+    {id:'manual' as const,label:'手抄單',icon:FileText,description:'管理員代客建立訂單',onClick:()=>onPageModeChange('manual')},
+  ];
 
   return (
     <>
@@ -214,7 +255,9 @@ const ModernSidebar: React.FC<ModernSidebarProps> = ({
         onClick={() => setIsMobileOpen(true)}
         aria-label="開啟選單"
         aria-expanded={isMobileOpen}
-        aria-controls="mobile-sidebar"
+        aria-haspopup="dialog"
+        tabIndex={scrollState.isVisible ? undefined : -1}
+        aria-hidden={scrollState.isVisible ? undefined : true}
         style={{
           // 使用 transform 而非 top 來優化性能
           transform: scrollState.isVisible 
@@ -234,7 +277,19 @@ const ModernSidebar: React.FC<ModernSidebarProps> = ({
         isCollapsed ? "w-16" : "w-64",
         className
       )}>
-        <nav aria-label="主選單" className="min-h-0 flex-1"><SidebarContent /></nav>
+        <nav aria-label="主選單" className="min-h-0 flex-1">
+          <SidebarContent
+            menuItems={menuItems}
+            pageMode={pageMode}
+            showFullContent={!isCollapsed}
+            isCompact={isCollapsed}
+            isCollapsed={isCollapsed}
+            onToggleCollapsed={() => setIsCollapsed(!isCollapsed)}
+            userEmail={user?.email}
+            onLogout={logout}
+            onItemSelected={() => setIsMobileOpen(false)}
+          />
+        </nav>
       </div>
 
       {/* 手機版側邊欄：使用 Sheet 以獲得焦點鎖定與 ESC 關閉 */}
@@ -244,7 +299,19 @@ const ModernSidebar: React.FC<ModernSidebarProps> = ({
             <SheetTitle className="min-w-0 flex-1 whitespace-normal break-words text-lg font-bold">選單</SheetTitle>
             <SheetDescription className="sr-only">選擇管理頁面或登出</SheetDescription>
           </div>
-          <nav aria-label="主選單" className="min-h-0 flex-1"><SidebarContent /></nav>
+          <nav aria-label="主選單（行動版）" className="min-h-0 flex-1">
+            <SidebarContent
+              menuItems={menuItems}
+              pageMode={pageMode}
+              showFullContent
+              isCompact={false}
+              isCollapsed={isCollapsed}
+              onToggleCollapsed={() => setIsCollapsed(!isCollapsed)}
+              userEmail={user?.email}
+              onLogout={logout}
+              onItemSelected={() => setIsMobileOpen(false)}
+            />
+          </nav>
         </SheetContent>
       </Sheet>
     </>
