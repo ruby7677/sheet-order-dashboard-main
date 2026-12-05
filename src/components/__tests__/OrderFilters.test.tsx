@@ -43,3 +43,21 @@ describe('OrderFilters delivery-period shortcuts', () => {
     expect(screen.getByRole('button', { name: '結束配送／到貨日期' }).textContent).toContain('結束日期');
   });
 });
+
+describe('OrderFilters search clear button', () => {
+  it('clears the search text and the applied search filter', () => {
+    const onFilterChange = vi.fn();
+    render(<OrderFilters onFilterChange={onFilterChange} />);
+    expect(screen.queryByRole('button', { name: '清除搜尋' })).not.toBeInTheDocument();
+
+    const search = screen.getByPlaceholderText('搜尋訂單編號、姓名或電話') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'synthetic-search' } });
+    fireEvent.submit(search.closest('form') as HTMLFormElement);
+    expect(onFilterChange.mock.lastCall?.[0].search).toBe('synthetic-search');
+
+    fireEvent.click(screen.getByRole('button', { name: '清除搜尋' }));
+    expect(search.value).toBe('');
+    expect(onFilterChange.mock.lastCall?.[0].search).toBe('');
+    expect(screen.queryByRole('button', { name: '清除搜尋' })).not.toBeInTheDocument();
+  });
+});

@@ -33,6 +33,7 @@ interface CompactControlPanelProps {
 
   // 控制狀態
   defaultExpanded?: boolean;
+  defaultFiltersExpanded?: boolean;
 
   // 重置篩選功能
   onResetFilters?: () => void;
@@ -47,11 +48,12 @@ const CompactControlPanel: React.FC<CompactControlPanelProps> = ({
   selectedCount,
   itemType,
   defaultExpanded = false,
+  defaultFiltersExpanded = false,
   onResetFilters,
 
 }) => {
   const [isStatsExpanded, setIsStatsExpanded] = useState(defaultExpanded);
-  const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
+  const [isFiltersExpanded, setIsFiltersExpanded] = useState(defaultFiltersExpanded);
 
   return (
     <div className="space-y-2 mb-4">

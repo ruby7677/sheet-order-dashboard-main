@@ -297,6 +297,21 @@ const OrderFilters = forwardRef<OrderFiltersRef, OrderFiltersProps>(({ onFilterC
                 onChange={(e) => setSearch(e.target.value)}
                 className="flex-1 h-11 text-sm sm:h-8"
               />
+              {search !== '' && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label="清除搜尋"
+                  onClick={() => {
+                    setSearch('');
+                    updateAllFilters({ search: '' });
+                  }}
+                  className="h-11 w-11 px-2 sm:h-8 sm:w-8"
+                >
+                  <X className="h-4 w-4 sm:h-3 sm:w-3" />
+                </Button>
+              )}
               <Button type="submit" variant="outline" size="sm" aria-label="套用搜尋" className="h-11 w-11 px-2 hover:bg-primary/10 sm:h-8 sm:w-8">
                 <Search className="h-4 w-4 text-primary sm:h-3 sm:w-3" />
               </Button>
