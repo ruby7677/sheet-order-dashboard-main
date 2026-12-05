@@ -25,9 +25,9 @@
 | 條件 | 角色 | Claude Code CLI | Antigravity CLI |
 |---|---|---|---|
 | 搜尋未知位置，或涉及超過 3 個檔案 | explorer | `explorer` 子代理（Haiku；找定義、列呼叫端等機械任務傳 `effort: low`） | 主會話自己做 |
-| 修改程式碼（優先） | fixer-gemini | 經 agy 呼叫 Gemini 改檔（見 [CLAUDE.md](CLAUDE.md)「分派流程」） | 主會話自己做 |
+| 修改程式碼（優先） | fixer-gemini | 經 Cospan（agy）呼叫 Gemini 改檔（見 [CLAUDE.md](CLAUDE.md)「分派流程」） | 主會話自己做 |
 | 修改程式碼（備援：同時有兩件彼此獨立的修補，或 fixer-gemini 忙碌） | fixer-claude | `fixer` 子代理（Sonnet） | 主會話自己做 |
-| 修補完成後 | checker | 經 agy 交給 Gemini Neon 審查；agy 無法使用時用 `checker` 子代理 | 主會話自己做 |
+| 修補完成後 | checker | 經 Cospan（agy）交給 Gemini Neon 審查；Cospan／agy 無法使用時用 `checker` 子代理 | 主會話自己做 |
 
 - 例外：單一檔案、已知位置、5 行內的修改，主會話自己處理；純指令文件修改不需分派。
 - 沒有可分派對象時，主會話依同一標準流程自己完成每一步，不可省略審查步驟。
