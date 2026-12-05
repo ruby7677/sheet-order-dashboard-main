@@ -489,7 +489,6 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
               selectedCount={selected.length}
               itemType="訂單"
               defaultExpanded={false}
-              defaultFiltersExpanded
             />
 
             <OrderList
