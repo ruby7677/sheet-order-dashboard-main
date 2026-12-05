@@ -54,4 +54,18 @@ describe('OrderList loading', () => {
     await waitFor(() => expect(screen.getByText('ORD-NEW')).toBeInTheDocument());
     expect(screen.queryByText('ORD-OLD')).not.toBeInTheDocument();
   });
+
+  it('prunes the current selection, not the one from the last filter change, on orders:reload', async () => {
+    fetchOrders.mockResolvedValue([order('a', 'ORD-A'), order('b', 'ORD-B'), order('c', 'ORD-C')]);
+    const onSelectedChange = vi.fn();
+    const view = render(<OrderList filters={filtersA} {...props} selected={['a']} onSelectedChange={onSelectedChange} />);
+    await waitFor(() => expect(screen.getByText('ORD-C')).toBeInTheDocument());
+
+    view.rerender(<OrderList filters={filtersA} {...props} selected={['a', 'b', 'c']} onSelectedChange={onSelectedChange} />);
+    onSelectedChange.mockClear();
+    fetchOrders.mockResolvedValue([order('a', 'ORD-A'), order('b', 'ORD-B')]);
+    await act(async () => { window.dispatchEvent(new Event('orders:reload')); });
+
+    await waitFor(() => expect(onSelectedChange).toHaveBeenLastCalledWith(['a', 'b']));
+  });
 });

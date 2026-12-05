@@ -160,7 +160,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
   useEffect(() => {
     reloadOrders(false);
   }, [filters]);
-  useEffect(()=>{const reload=()=>{void reloadOrders(true)};window.addEventListener('orders:reload',reload);return()=>window.removeEventListener('orders:reload',reload);},[filters,currentPage]);
+  useEffect(()=>{const reload=()=>{void reloadOrders(true)};window.addEventListener('orders:reload',reload);return()=>window.removeEventListener('orders:reload',reload);},[filters,currentPage,selected]);
 
 
   // 單筆選取/取消
