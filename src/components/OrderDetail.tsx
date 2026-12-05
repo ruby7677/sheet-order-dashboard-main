@@ -126,10 +126,10 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
       // 關閉對話框
       onClose();
 
-      // 通知父組件刷新
+      // 列表重新載入以移除該筆；父組件只更新統計，不帶狀態以免寫入非法值
+      window.dispatchEvent(new Event('orders:reload'));
       if (order && typeof onOrderStatusUpdate === 'function') {
-        // 用特殊狀態通知父組件刷新
-        onOrderStatusUpdate(order.id, '__deleted' as '訂單確認中' | '已抄單' | '已出貨' | '取消訂單');
+        onOrderStatusUpdate(order.id);
       }
     } catch (error) {
       console.error('刪除訂單失敗:', error);

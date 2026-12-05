@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import StatusBadge from './StatusBadge';
@@ -88,9 +88,12 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState('');
   const { toast } = useToast();
+  // 只採用最後一次發出的載入結果，避免較晚回來的舊篩選請求覆寫畫面
+  const loadSeq = useRef(0);
 
   // 載入訂單的共用函式
   const reloadOrders = async (force: boolean = false) => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setLoadError('');
     try {
@@ -99,6 +102,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
         clearOrderCache();
       }
       const data = await fetchOrders(filters, { forceRefresh: force });
+      if (seq !== loadSeq.current) {return;}
 
       // 依訂單編號排序（自然排序，確保 ORD-2 < ORD-10）
       const sortedData = [...data].sort((a, b) => {
@@ -130,6 +134,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
         onSelectedChange(stillExistingSelectedIds);
       }
     } catch (error) {
+      if (seq !== loadSeq.current) {return;}
       const message = error instanceof Error ? error.message : '訂單資料目前無法讀取，請重新載入。';
       setLoadError(message);
       toast({
@@ -138,7 +143,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
         variant: 'destructive',
       });
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) {setLoading(false);}
     }
   };
 

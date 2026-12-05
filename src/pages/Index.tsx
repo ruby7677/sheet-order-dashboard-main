@@ -265,15 +265,10 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
         setSelectedOrder({ ...targetOrder });
         setIsDetailOpen(true);
 
-        // 設定一個空的更新函數，因為從重複訂單對話框開啟的詳情不需要更新列表
-        setOrderListRef(() => (
-          orderId: string,
-          newStatus?: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單',
-          newPaymentStatus?: PaymentStatus,
-          newItems?: OrderItem[],
-          newTotal?: number, newRevision?: string
-        ) => {
-          console.log('訂單更新:', orderId, newStatus, newPaymentStatus, newItems, newTotal);
+        // 從重複訂單開啟的詳情沒有列表的就地更新函式，改完請列表重新載入，避免之後用舊 revision 操作
+        // 不帶變更的呼叫（刪除、歷史定價）已由 OrderDetail 自行發出 orders:reload
+        setOrderListRef(() => (_orderId: string, ...changes: unknown[]) => {
+          if (changes.some(change => change !== undefined)) {window.dispatchEvent(new Event('orders:reload'));}
         });
       } else {
         toast({
