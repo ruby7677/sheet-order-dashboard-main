@@ -52,6 +52,8 @@ const CompactControlPanel: React.FC<CompactControlPanelProps> = ({
 }) => {
   const [isStatsExpanded, setIsStatsExpanded] = useState(defaultExpanded);
   const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
+  const [filtersMounted, setFiltersMounted] = useState(false);
+  const toggleFilters = (open: boolean) => { setIsFiltersExpanded(open); if (open) setFiltersMounted(true); };
 
   return (
     <div className="space-y-2 mb-4">
@@ -88,7 +90,7 @@ const CompactControlPanel: React.FC<CompactControlPanelProps> = ({
                 </Collapsible>
 
                 {/* 篩選器摺疊按鈕 */}
-                <Collapsible open={isFiltersExpanded} onOpenChange={setIsFiltersExpanded}>
+                <Collapsible open={isFiltersExpanded} onOpenChange={toggleFilters}>
                   <CollapsibleTrigger asChild>
                     <Button
                       variant="ghost"
@@ -156,8 +158,9 @@ const CompactControlPanel: React.FC<CompactControlPanelProps> = ({
       </Collapsible>
 
       {/* 篩選器摺疊區域 - 優化設計 */}
-      <Collapsible open={isFiltersExpanded} onOpenChange={setIsFiltersExpanded}>
-        <CollapsibleContent className="space-y-1">
+      <Collapsible open={isFiltersExpanded} onOpenChange={toggleFilters}>
+        {/* Mount on first open, then stay mounted so the filter form keeps the values the list is filtered by. */}
+        <CollapsibleContent forceMount={filtersMounted || undefined} hidden={!isFiltersExpanded} className="space-y-1">
           <Card className="border-purple-200/[0.6] bg-purple-50/40 shadow-sm">
             <CardContent className="p-3">
               <div className="flex items-center justify-between mb-3">
