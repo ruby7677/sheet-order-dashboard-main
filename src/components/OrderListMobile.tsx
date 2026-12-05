@@ -3,15 +3,18 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import StatusBadge from './StatusBadge'
 import PaymentStatusBadge from './PaymentStatusBadge'
-import { Trash } from 'lucide-react'
+import { Trash, AlertTriangle } from 'lucide-react'
 import { Order, OrderItem } from '@/types/order'
+import { isOrderDuplicate } from '@/services/orderService'
 import VirtualizedList from '@/components/VirtualizedList'
 
 export interface OrderListMobileProps {
 	allOrders: Order[]
+	duplicateSource?: Order[]
 	loading: boolean
 	selected: string[]
 	onToggleSelect: (orderId: string, checked: boolean) => void
+	onSelectAll: (checked: boolean) => void
 	onOrderClick: (
 		order: Order,
 		updateOrderInList: (
@@ -38,9 +41,11 @@ export interface OrderListMobileProps {
  */
 const OrderListMobile: React.FC<OrderListMobileProps> = ({
 	allOrders,
+	duplicateSource,
 	loading,
 	selected,
 	onToggleSelect,
+	onSelectAll,
 	onOrderClick,
 	onDeleteOrder,
 	updateOrderInList,
@@ -63,8 +68,18 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
 		)
 	}
 
+	const allCurrentPageSelected = allOrders.length > 0 && allOrders.every((order) => selected.includes(order.id))
+
 	return (
 		<div aria-label="訂單清單(行動版)" aria-busy={loading}>
+			<label className="flex min-h-11 items-center gap-2 px-3 py-2 border-b bg-slate-50">
+				<Checkbox
+					checked={allCurrentPageSelected}
+					onCheckedChange={(checked) => onSelectAll(!!checked)}
+					aria-label="全選本頁訂單"
+				/>
+				<span className="text-sm text-slate-700">全選本頁</span>
+			</label>
 			<VirtualizedList
 				items={allOrders}
 				isLoading={loading}
@@ -95,8 +110,15 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
 												{order.customer.name}
 											</span>
 										</div>
-										<div className="break-all text-sm text-slate-500 font-mono">
-											{order.customer.phone}
+										<div className="flex items-center gap-1">
+											<div className="break-all text-sm text-slate-500 font-mono">
+												{order.customer.phone}
+											</div>
+											{isOrderDuplicate(order, duplicateSource ?? allOrders) && (
+												<div title="重複電話號碼">
+													<AlertTriangle className="h-3 w-3 text-red-500 flex-shrink-0" />
+												</div>
+											)}
 										</div>
 									</div>
 								</div>

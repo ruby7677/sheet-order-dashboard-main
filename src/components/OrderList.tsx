@@ -28,11 +28,13 @@ interface OrderListProps {
   selected: string[];
   /** 已選擇訂單 id 變動時的 callback，由父元件提供 */
   onSelectedChange: (selected: string[]) => void;
+  /** 篩選後訂單筆數變動時的 callback */
+  onFilteredCountChange?: (count: number) => void;
 }
 
 // OrderList 訂單列表元件
 // 完全由父元件管理已選擇訂單狀態
-const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersChange, selected, onSelectedChange }) => {
+const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersChange, selected, onSelectedChange, onFilteredCountChange }) => {
   // 訂單狀態更新 in-place
   // 支援同時更新 status 及 paymentStatus，避免只改款項時 status 遺失
   const [batchOrderStatus, setBatchOrderStatus] = useState('');
@@ -92,7 +94,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
   const loadSeq = useRef(0);
 
   // 載入訂單的共用函式
-  const reloadOrders = async (force: boolean = false) => {
+  const reloadOrders = async (force: boolean = false, resetPage: boolean = false, preferredSelected?: string[]) => {
     const seq = ++loadSeq.current;
     setLoading(true);
     setLoadError('');
@@ -112,13 +114,16 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
       });
 
       setAllOrders(sortedData); // 儲存所有訂單（已排序）
-      setTotalPages(Math.ceil(sortedData.length / itemsPerPage)); // 計算總頁數
+      onFilteredCountChange?.(sortedData.length);
+      const nextTotalPages = Math.ceil(sortedData.length / itemsPerPage);
+      setTotalPages(nextTotalPages); // 計算總頁數
 
       // 決定當前頁面
-      // 如果當前頁碼大於新的總頁數，則設為最後一頁
-      const newCurrentPage = currentPage > Math.ceil(sortedData.length / itemsPerPage)
-        ? Math.ceil(sortedData.length / itemsPerPage) || 1
-        : currentPage;
+      // 若指定重設頁碼則回到第 1 頁；否則如果當前頁碼大於新的總頁數，則設為最後一頁
+      const basePage = resetPage ? 1 : currentPage;
+      const newCurrentPage = basePage > nextTotalPages
+        ? nextTotalPages || 1
+        : basePage;
 
       setCurrentPage(newCurrentPage);
 
@@ -128,9 +133,10 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
       setOrders(sortedData.slice(startIndex, endIndex));
 
       // 保留已選中但仍然存在於新資料中的訂單IDs
-      if (selected.length > 0) {
+      const keepSelected = preferredSelected ?? selected;
+      if (keepSelected.length > 0) {
         const existingIds = sortedData.map(order => order.id);
-        const stillExistingSelectedIds = selected.filter(id => existingIds.includes(id));
+        const stillExistingSelectedIds = keepSelected.filter(id => existingIds.includes(id));
         onSelectedChange(stillExistingSelectedIds);
       }
     } catch (error) {
@@ -156,9 +162,9 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
     setOrders(allOrders.slice(startIndex, endIndex));
   };
 
-  // 過濾條件變動時重新載入訂單
+  // 過濾條件變動時重新載入訂單並回到第 1 頁
   useEffect(() => {
-    reloadOrders(false);
+    reloadOrders(false, true);
   }, [filters]);
   useEffect(()=>{const reload=()=>{void reloadOrders(true)};window.addEventListener('orders:reload',reload);return()=>window.removeEventListener('orders:reload',reload);},[filters,currentPage,selected]);
 
@@ -325,6 +331,44 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
     }
   };
 
+  const handleBatchUpdateOutcome = async (outcome: {
+    results: { id: string; success: boolean; message: string }[];
+    totalDeleted: number;
+    totalFailed: number;
+  }) => {
+    const successCount = outcome.totalDeleted;
+    const failedResults = outcome.results.filter(r => !r.success);
+    const failedCount = outcome.totalFailed;
+
+    if (failedCount === 0) {
+      toast({
+        title: '成功',
+        description: `已更新 ${successCount} 筆訂單`,
+      });
+    } else {
+      const failedText = failedResults
+        .map(r => `${allOrders.find(o => o.id === r.id)?.orderNumber || r.id}（${r.message}）`)
+        .join('、');
+
+      if (successCount === 0) {
+        toast({
+          title: '錯誤',
+          description: `更新失敗，失敗的訂單：${failedText}`,
+          variant: 'destructive',
+        });
+      } else {
+        toast({
+          title: '部分成功',
+          description: `成功 ${successCount} 筆，失敗 ${failedCount} 筆。失敗的訂單：${failedText}`,
+          variant: 'destructive',
+        });
+      }
+    }
+
+    // 有失敗時只保留重載後仍存在的失敗訂單，方便重試
+    await reloadOrders(true, false, failedResults.length > 0 ? failedResults.map(r => r.id) : undefined);
+  };
+
   const isMobile = useIsMobile()
 
   return (
@@ -366,11 +410,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
                     setBatchLoading(true);
                     try {
                       const outcome=await batchUpdateOrderStatus(selected, batchOrderStatus as '訂單確認中' | '已抄單' | '已出貨' | '取消訂單',allOrders);
-                      toast({
-                        title: '成功',
-                        description: `已更新 ${outcome.totalDeleted} 筆，未完成 ${outcome.totalFailed} 筆`, variant:outcome.totalFailed?'destructive':'default',
-                      });
-                      await reloadOrders(true);
+                      await handleBatchUpdateOutcome(outcome);
                       setBatchOrderStatus('');
                       onOrdersChange();
                     } catch (error) {
@@ -412,12 +452,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
                     setBatchLoading(true);
                     try {
                       const outcome=await batchUpdateOrderPaymentStatus(selected, batchPaymentStatus,allOrders);
-                      toast({
-                        title: '成功',
-                        description: `已更新 ${outcome.totalDeleted} 筆，未完成 ${outcome.totalFailed} 筆`, variant:outcome.totalFailed?'destructive':'default',
-                      });
-                      // 確保前端顯示更新
-                      await reloadOrders(true);
+                      await handleBatchUpdateOutcome(outcome);
                       setBatchPaymentStatus('');
                       onOrdersChange();
                     } catch (error) {
@@ -470,9 +505,11 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
         ) : (
           <OrderListMobile
             allOrders={orders} // 修復：傳入分頁後的資料，而非全部資料
+            duplicateSource={allOrders}
             loading={loading}
             selected={selected}
             onToggleSelect={handleSelectOrder}
+            onSelectAll={handleSelectAll}
             onOrderClick={onOrderClick}
             onDeleteOrder={handleDeleteOrder}
             updateOrderInList={updateOrderInList}

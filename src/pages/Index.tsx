@@ -73,6 +73,13 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
 
   // 下載快速到店 xlsx
   const handleDownloadQuickStoreXlsx = async () => {
+    if (selected.length === 0) {
+      toast({
+        title: '提示',
+        description: '請勾選要匯出的訂單',
+      });
+      return;
+    }
     try {
       const allOrders = await fetchOrders();
       const selectedOrders = allOrders.filter(order => selected.includes(order.id));
@@ -136,6 +143,7 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
     processing: 0,
     selected: 0
   });
+  const [filteredOrderCount, setFilteredOrderCount] = useState(0);
   const [customerStats, setCustomerStats] = useState({
     total: 0,
     active: 0,
@@ -384,6 +392,13 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
   };
 
   const handleDownloadBlackCatXls = async () => {
+    if (selected.length === 0) {
+      toast({
+        title: '提示',
+        description: '請勾選要匯出的訂單',
+      });
+      return;
+    }
     try {
       const allOrders = await fetchOrders();
       const selectedOrders = allOrders.filter(order => selected.includes(order.id));
@@ -470,7 +485,7 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
                   </Button>
                 </>
               }
-              totalItems={stats.total}
+              totalItems={filteredOrderCount}
               selectedCount={selected.length}
               itemType="訂單"
               defaultExpanded={false}
@@ -482,6 +497,7 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
               onOrdersChange={handleOrdersChange}
               selected={selected}
               onSelectedChange={handleSelectedChange}
+              onFilteredCountChange={setFilteredOrderCount}
             />
 
             <OrderDetail

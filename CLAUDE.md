@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 分派流程
 
-門檻、角色與標準流程見 [AGENTS.md](AGENTS.md)「分派流程」；agy 的呼叫方式、模型與權限、審查做法見全域規則 `agy-dispatch.md`（`E:\AIData\.claude\rules\`）。在 Claude Code CLI 中：explorer 為本機子代理；修改程式碼優先經 agy 交給 Gemini（fixer-gemini），同時有兩件彼此獨立的修補或 Gemini 忙碌時改用 `fixer` 子代理；審查經 agy 交給 `gemini-4-neon-medium`，agy 無法使用時才用 `checker` 子代理。
+門檻、角色與標準流程見 [AGENTS.md](AGENTS.md)「分派流程」；agy 的呼叫方式、模型與權限、審查做法見全域規則 `agy-dispatch.md`（`E:\AIData\.claude\rules\`）。在 Claude Code CLI 中：explorer 為本機子代理；修改程式碼優先經 agy 交給 `gemini-4-hydrogen-medium`（fixer-gemini），同時有兩件彼此獨立的修補或 Gemini 忙碌時改用 `fixer` 子代理；審查經 agy 交給 `gemini-4-neon-high`，agy 無法使用時才用 `checker` 子代理。
 
 - 呼叫 agy 前先 `cd` 到本倉庫（`--sandbox` 只能讀所在倉庫的檔案）。
 - checker 提示要附 `git diff`、`npm run type-check`、`npm run lint` 與 vitest 結果；vitest 因 react-swc 原生模組在本機會失敗，依全域規則用不含 react-swc 的暫存設定檔執行，測完刪除。
