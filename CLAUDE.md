@@ -4,36 +4,34 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 專案概述
 
-這是一個蘿蔔糕訂購系統的後台管理 Dashboard，具備訂單管理、客戶管理、統計分析等功能。系統採用前後端分離架構，前端使用 React + TypeScript + Tailwind CSS，後端包含 PHP API（傳統）和 Cloudflare Workers API（現代化）兩套方案，並整合 Supabase 作為新的資料存儲解決方案。
+這是一個蘿蔔糕訂購系統的後台管理 Dashboard，具備訂單管理、客戶管理、統計分析等功能。系統採用前後端分離架構，前端使用 React + TypeScript + Vite + Tailwind CSS v4，後端以 Cloudflare Workers API 為主（搭配本倉庫 `api/` 傳統 PHP 端點與 Cloudflare KV／D1／R2 儲存層）。
 
 ## 架構設計
 
 ### 前端架構
-- **技術棧**: React 18 + TypeScript + Vite + Tailwind CSS v4 + shadcn/ui
-- **狀態管理**: TanStack Query 用於服務器狀態管理，React Context 用於認證狀態  
+- **技術棧**: React 18 + TypeScript + Vite 7 (`@vitejs/plugin-react-swc`) + Tailwind CSS v4 + shadcn/ui
+- **狀態管理**: TanStack Query 用於伺服器狀態管理，React Context 用於認證狀態
 - **路由**: React Router v6，主路由在 `src/App.tsx`，管理路由在 `src/routes/adminRoutes.tsx`
 - **UI 組件**: shadcn/ui 組件庫，完整的 Radix UI 系統
 - **圖表**: Recharts 用於數據可視化
 - **錯誤處理**: ErrorBoundary 組件包裝整個應用
 
 ### 後端架構
-- **傳統 API**: PHP API (`api/` 目錄) - Google Sheets 整合，作為後備方案
 - **現代 API**: Cloudflare Workers (`sheet-order-api/` 目錄) - 使用 Hono 框架 + OpenAPI
-- **新資料層**: Supabase 整合 (`src/integrations/supabase/`)
+- **傳統 API**: PHP API (`api/` 目錄) - Google Sheets 整合
+- **Cloudflare 儲存層**: KV (`CACHE_KV`)、D1 (`CATALOG_DB`)、R2 (`PRODUCT_IMAGES`)，配置於 `sheet-order-api/wrangler.jsonc`
 - **API 路由**: 支援現代化 REST 端點和 PHP 兼容端點
 
-### 動態 API 配置架構
-系統實現智能的 API 端點切換機制：
-1. **生產環境**: 優先使用 Cloudflare Workers API (`https://sheet-order-api.ruby7677.workers.dev`)
-2. **本地開發**: 嘗試本地 Workers API (`http://127.0.0.1:5714`)，失敗則自動降級到 PHP API
-3. **環境檢測**: 基於 hostname 和 port 自動判斷運行環境
-4. **降級機制**: 多層降級確保服務可用性
+### API 路由與代理架構
+前端統一走同源 `/api`（`src/services/adminApi.ts` 的 `adminFetch` 強制 `credentials: 'same-origin'` 並拒絕外部 `://` URL；瀏覽器端沒有自動降級到 PHP API 的邏輯）：
+1. **生產環境**: Cloudflare Pages Function `functions/api/[[path]].ts` 經 service binding (`env.ADMIN_API`) 轉發 `/api` 至 Workers API
+2. **本地開發**: `vite.config.ts` 將 `/api` 代理至本地 Workers API (`http://127.0.0.1:5714`)
 
 ### 數據來源與整合
-1. **Google Sheets**: 主要數據來源（訂單表、客戶名單表）
-2. **Supabase**: 現代化資料庫存儲
-3. **Cloudflare KV**: Workers API 的快取層
-4. **前端快取**: TanStack Query 管理 API 快取
+1. **Google Sheets**: 主要訂單與客戶名單資料來源
+2. **Cloudflare D1 / R2**: 商品目錄資料庫 (`CATALOG_DB`) 與商品圖片儲存 (`PRODUCT_IMAGES`)
+3. **Cloudflare KV**: Workers API 快取層 (`CACHE_KV`)
+4. **前端快取**: TanStack Query 與服務層短時快取
 
 ### 電話號碼處理架構
 - **標準化**: 移除所有非數字字符 (`/[^0-9]/g`)
@@ -42,73 +40,63 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 常用指令
 
-### 開發環境
+### 開發環境（專案根目錄）
 ```powershell
-# 啟動前端開發服務器 (端口 8080)
+# 啟動前端開發伺服器 (127.0.0.1:8080，strictPort)
 npm run dev
 
-# 啟動前端開發服務器 (除錯模式)
+# 啟動前端開發伺服器 (除錯模式)
 npm run dev:debug
-
-# 清除快取並啟動 (Windows PowerShell)
-npm run dev:clean
 ```
 
-### 建置和部署
+### 建置、測試與發布（專案根目錄）
 ```powershell
-# 生產環境建置
+# 生產環境 / 開發環境建置與預覽
 npm run build
-
-# 開發環境建置
 npm run build:dev
-
-# 預覽建置結果
 npm run preview
 
-# 清除 node_modules 快取和 dist (Windows PowerShell)
-npm run clean
-```
-
-### 程式碼品質
-```powershell
-# ESLint 檢查和修復
+# 型別檢查、ESLint 與 Vitest
+npm run type-check
 npm run lint
+npm run lint:all
+npm run test:run
+
+# Cloudflare Pages 發布檢查與部署
+npm run test:release
+npm run release:preflight
+npm run release:production
 ```
 
-### Cloudflare Workers API
+### Cloudflare Workers API（須在 `sheet-order-api/` 子目錄執行）
 ```powershell
-# 進入 Workers 目錄
 cd sheet-order-api
 
-# 本地開發 Workers (端口 5714，使用 wrangler dev)
+# 本地開發 Workers (wrangler dev --local，埠 5714)
 npm run dev
 
-# 部署到 Cloudflare (需要 Cloudflare 帳戶和權限)
-npm run deploy
-
-# 生成 TypeScript 類型
+# 型別生成與部署前乾跑
 npm run cf-typegen
-```
+npm run deploy:check
 
-### Supabase 開發
-```bash
-# 啟動本地 Supabase (如果有設定)
-supabase start
+# 安全與商品測試
+npm run test:security
+npm run test:security-next
+npm run test:catalog
+npm run test:product-images
 
-# 推送資料庫 migration
-supabase db push
-
-# 生成 TypeScript 類型
-supabase gen types typescript --local > src/integrations/supabase/types.ts
+# 部署到 Cloudflare production
+npm run deploy
 ```
 
 ## 核心服務架構
 
 ### API 服務層 (`src/services/`)
-- **orderService.ts**: 訂單管理服務，包含動態 API 配置和降級邏輯
-- **customerService.ts**: 客戶管理服務，電話號碼標準化和客戶訂單歷史
-- **migrationService.ts**: 數據遷移服務
-- **secureApiService.ts**: 安全 API 調用服務
+- `adminApi.ts` / `adminSession.ts`: 同源 `/api` 請求封裝 (`adminFetch`) 與管理員登入階段處理
+- `orderService.ts` / `orderMutations.ts`: 訂單查詢、電話正規化與狀態／付款／品項變更
+- `customerService.ts`: 客戶管理服務、電話標準化與客戶訂單歷史
+- `manualOrderService.ts`: 手抄單建立與處理
+- `settingsApi.ts` / `operationsPagination.ts`: 系統／到貨設定 API 與列表分頁工具
 
 ### 組件架構 (`src/components/`)
 - **主頁面**: `src/pages/Index.tsx` - 雙模式界面（訂單/客戶管理）
@@ -137,9 +125,8 @@ supabase gen types typescript --local > src/integrations/supabase/types.ts
 - **訂單更新**: `/api/orders/status`, `/api/orders/payment`, `/api/orders/items`
 
 ### 跨域和代理配置
-- 開發環境配置了詳細的 CORS 和代理設定 (`vite.config.ts`)
-- 支援多域名和 iframe 嵌入
-- URI 解碼錯誤處理和安全路徑重寫
+- `vite.config.ts` 綁定 `127.0.0.1:8080`（`strictPort: true`、`cors: false`、`allowedHosts: ['localhost', '127.0.0.1']`）
+- 開發模式將 `/api` 直接代理至 `http://127.0.0.1:5714`（`changeOrigin: false`）
 
 ## 開發注意事項
 
@@ -149,21 +136,19 @@ supabase gen types typescript --local > src/integrations/supabase/types.ts
 - 主動將過大檔案拆分為邏輯清晰的小模組
 
 ### API 開發策略
-- **優先順序**: Cloudflare Workers API > PHP API
-- **降級機制**: 自動檢測和降級，確保服務穩定性
-- **統一管理**: 所有 API 調用透過對應的 service 檔案管理
-- **快取策略**: 前端 TanStack Query + Workers KV 雙層快取
+- **統一入口**: 前端皆經 `src/services/adminApi.ts` 走同源 `/api`，不直連外部 Workers URL
+- **服務分層**: 所有 API 呼叫透過 `src/services/` 對應 service 管理
+- **快取策略**: 前端 TanStack Query／服務層快取 + Workers KV (`CACHE_KV`)
 
 ### 客戶訂單歷史
 - **數據來源**: Google Sheets「客戶名單」工作表（非訂單表）
 - **電話比對**: 使用後九碼標準化比對邏輯
-- **API 端點**: 優先使用 `/api/customers/orders`，降級到 `/api/get_customer_orders.php`
+- **API 端點**: Workers 提供 `/api/customers/orders`；PHP 相容端點為 `/api/get_customer_orders.php`（`src/services/` 目前未直接呼叫這兩者，改動前先確認呼叫端）
 - **快取鍵**: 使用標準化電話號碼的後九碼
 
 ### 環境變數管理
 - **Vite**: 環境變數前綴 `VITE_`
-- **Workers**: 環境變數在 `wrangler.jsonc` 中配置，支援生產/開發環境
-- **Supabase**: 配置透過 `src/integrations/supabase/client.ts`
+- **Workers**: 環境變數與綁定在 `sheet-order-api/wrangler.jsonc` 配置，支援生產／開發環境
 
 ### iframe 模式支援
 - 主頁面支援 iframe 嵌入模式
@@ -196,7 +181,5 @@ supabase gen types typescript --local > src/integrations/supabase/types.ts
 - **路徑處理**: 支援 Windows 路徑格式，URI 解碼錯誤處理
 
 ### 代理和 CORS 設定
-- **開發代理**: 自動將 `/api` 路徑重寫為 `/sheet-order-dashboard-main/api`
-- **跨域設定**: 支援多個允許的域名和 iframe 嵌入
-- **錯誤處理**: URI 解碼失敗時的安全後備機制
-- **安全標頭**: CSP 和 CORS 標頭配置以支援開發和生產環境
+- **開發代理**: `vite.config.ts` 在 `development` 模式直接將 `/api` 轉發至 `http://127.0.0.1:5714`（不做子路徑重寫）
+- **跨域設定**: 本地 Vite 設為 `cors: false`，僅允許 `localhost` 與 `127.0.0.1`
