@@ -1,17 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Checkbox } from "@/components/ui/checkbox";
+import React, { useEffect, useRef, useState } from 'react';
 import { Button } from "@/components/ui/button";
-import StatusBadge from './StatusBadge';
-import PaymentStatusBadge from './PaymentStatusBadge';
 import BatchDeleteConfirmDialog from './BatchDeleteConfirmDialog';
-import { fetchOrders, deleteOrder, batchUpdateOrderStatus, batchUpdateOrderPaymentStatus, batchDeleteOrders, clearOrderCache, isOrderDuplicate, type BatchDeleteProgress } from '@/services/orderService';
+import { fetchOrders, deleteOrder, batchUpdateOrderStatus, batchUpdateOrderPaymentStatus, batchDeleteOrders, clearOrderCache, type BatchDeleteProgress } from '@/services/orderService';
 import { Order, OrderItem } from '@/types/order';
 import { printOrders } from '@/utils/exportUtils';
-import { Trash, ChevronLeft, ChevronRight, Trash2, AlertTriangle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { PaymentStatus } from './PaymentStatusEditor';
-import { cn } from '@/lib/utils';
 import OrderListMobile from './OrderListMobile';
+import OrderBatchToolbar from './OrderBatchToolbar';
+import OrderListTable from './OrderListTable';
+import OrderPagination from './OrderPagination';
 import { useIsMobile } from '@/hooks/use-mobile';
 
 // OrderList 元件的屬性型別
@@ -35,14 +33,11 @@ interface OrderListProps {
 // OrderList 訂單列表元件
 // 完全由父元件管理已選擇訂單狀態
 const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersChange, selected, onSelectedChange, onFilteredCountChange }) => {
-  // 訂單狀態更新 in-place
-  // 支援同時更新 status 及 paymentStatus，避免只改款項時 status 遺失
-  const [batchOrderStatus, setBatchOrderStatus] = useState('');
-  const [batchPaymentStatus, setBatchPaymentStatus] = useState('');
-  const [batchLoading, setBatchLoading] = useState(false);
   // 批次刪除相關狀態
   const [showBatchDeleteDialog, setShowBatchDeleteDialog] = useState(false);
   const [batchDeleting, setBatchDeleting] = useState(false);
+  // 放在 OrderList 而非工具列：批次處理中取消再重選時，工具列重新掛載仍要保留鎖定
+  const [batchLoading, setBatchLoading] = useState(false);
   const [batchDeleteProgress, setBatchDeleteProgress] = useState<BatchDeleteProgress | null>(null);
   // 分頁相關狀態
   const [currentPage, setCurrentPage] = useState(1);
@@ -369,6 +364,45 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
     await reloadOrders(true, false, failedResults.length > 0 ? failedResults.map(r => r.id) : undefined);
   };
 
+  const handleBatchUpdateStatus = async (status: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單'): Promise<boolean> => {
+    setBatchLoading(true);
+    try {
+      const outcome=await batchUpdateOrderStatus(selected, status,allOrders);
+      await handleBatchUpdateOutcome(outcome);
+      onOrdersChange();
+      return true;
+    } catch (error) {
+      toast({
+        title: '錯誤',
+        description: '批次更新訂單狀態失敗',
+        variant: 'destructive',
+      });
+      return false;
+    } finally {
+      setBatchLoading(false);
+    }
+  };
+
+  const handleBatchUpdatePayment = async (status: string): Promise<boolean> => {
+    setBatchLoading(true);
+    try {
+      const outcome=await batchUpdateOrderPaymentStatus(selected, status,allOrders);
+      await handleBatchUpdateOutcome(outcome);
+      onOrdersChange();
+      return true;
+    } catch (error) {
+      console.error('批次更新款項狀態失敗:', error);
+      toast({
+        title: '錯誤',
+        description: '批次更新款項狀態失敗',
+        variant: 'destructive',
+      });
+      return false;
+    } finally {
+      setBatchLoading(false);
+    }
+  };
+
   const isMobile = useIsMobile()
 
   return (
@@ -380,122 +414,13 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
       )}
       {/* 批次操作區塊 - 優化設計 */}
       {selected.length > 0 && (
-        <div className="border-b bg-gradient-to-r from-orange-50 to-red-50 p-3">
-          <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
-            <div className="flex items-center gap-2 text-sm font-medium text-orange-700">
-              <span className="bg-orange-100 px-2 py-1 rounded-full text-xs">
-                已選擇 {selected.length} 筆
-              </span>
-              批次操作:
-            </div>
-
-            <div className="flex flex-wrap gap-2 items-center">
-              {/* 訂單狀態批次更新 */}
-              <div className="flex items-center gap-1">
-                <select
-                  className="border border-orange-200 rounded px-2 py-1 text-sm bg-white focus:ring-2 focus:ring-orange-300 focus:border-orange-300"
-                  value={batchOrderStatus}
-                  onChange={e => setBatchOrderStatus(e.target.value)}
-                  disabled={batchLoading}
-                >
-                  <option value="">選擇訂單狀態</option>
-                  <option value="訂單確認中">訂單確認中</option>
-                  <option value="已抄單">已抄單</option>
-                  <option value="已出貨">已出貨</option>
-                  <option value="取消訂單">取消訂單</option>
-                </select>
-                <Button
-                  onClick={async () => {
-                    if (!batchOrderStatus || selected.length === 0) {return;}
-                    setBatchLoading(true);
-                    try {
-                      const outcome=await batchUpdateOrderStatus(selected, batchOrderStatus as '訂單確認中' | '已抄單' | '已出貨' | '取消訂單',allOrders);
-                      await handleBatchUpdateOutcome(outcome);
-                      setBatchOrderStatus('');
-                      onOrdersChange();
-                    } catch (error) {
-                      toast({
-                        title: '錯誤',
-                        description: '批次更新訂單狀態失敗',
-                        variant: 'destructive',
-                      });
-                    } finally {
-                      setBatchLoading(false);
-                    }
-                  }}
-                  disabled={!batchOrderStatus || batchLoading}
-                  size="sm"
-                  className="h-8 px-3 bg-orange-600 hover:bg-orange-700"
-                >
-                  更新狀態
-                </Button>
-              </div>
-
-              {/* 款項狀態批次更新 */}
-              <div className="flex items-center gap-1">
-                <select
-                  className="border border-orange-200 rounded px-2 py-1 text-sm bg-white focus:ring-2 focus:ring-orange-300 focus:border-orange-300"
-                  value={batchPaymentStatus}
-                  onChange={e => setBatchPaymentStatus(e.target.value)}
-                  disabled={batchLoading}
-                >
-                  <option value="">選擇款項狀態</option>
-                  <option value="未收費">未收費</option>
-                  <option value="已收費">已收費</option>
-                  <option value="待轉帳">待轉帳</option>
-                  <option value="未全款">未全款</option>
-                  <option value="特殊">特殊</option>
-                </select>
-                <Button
-                  onClick={async () => {
-                    if (!batchPaymentStatus || selected.length === 0) {return;}
-                    setBatchLoading(true);
-                    try {
-                      const outcome=await batchUpdateOrderPaymentStatus(selected, batchPaymentStatus,allOrders);
-                      await handleBatchUpdateOutcome(outcome);
-                      setBatchPaymentStatus('');
-                      onOrdersChange();
-                    } catch (error) {
-                      console.error('批次更新款項狀態失敗:', error);
-                      toast({
-                        title: '錯誤',
-                        description: '批次更新款項狀態失敗',
-                        variant: 'destructive',
-                      });
-                    } finally {
-                      setBatchLoading(false);
-                    }
-                  }}
-                  disabled={!batchPaymentStatus || batchLoading}
-                  size="sm"
-                  className="h-8 px-3 bg-red-600 hover:bg-red-700"
-                >
-                  更新款項
-                </Button>
-              </div>
-
-              {/* 批次刪除按鈕 */}
-              <div className="flex items-center gap-1">
-                <Button
-                  onClick={handleBatchDelete}
-                  disabled={selected.length === 0 || batchLoading}
-                  size="sm"
-                  className="h-8 px-3 bg-red-700 hover:bg-red-800 text-white border-2 border-red-700 hover:border-red-800 font-medium"
-                >
-                  <Trash2 className="h-3 w-3 mr-1" />
-                  批次刪除 ({selected.length})
-                </Button>
-              </div>
-
-              {batchLoading && (
-                <div className="flex items-center gap-1 text-sm text-orange-600">
-                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-orange-600"></div>
-                  處理中...
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <OrderBatchToolbar
+          selectedCount={selected.length}
+          batchLoading={batchLoading}
+          onUpdateStatus={handleBatchUpdateStatus}
+          onUpdatePayment={handleBatchUpdatePayment}
+          onBatchDelete={handleBatchDelete}
+        />
       )}
 
       {/* 行動版：使用虛擬清單卡片渲染 */}
@@ -516,194 +441,28 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
           />
         )
       ) : (
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-gradient-to-r from-slate-50 to-slate-100 border-b-2 border-slate-200">
-            <tr className="text-left text-slate-700">
-              <th className="p-3 font-semibold w-12 md:w-16">
-                <Checkbox
-                  checked={orders.length > 0 && orders.every(order => selected.includes(order.id))}
-                  onCheckedChange={(checked) => handleSelectAll(!!checked)}
-                  aria-label="Select all orders"
-                  className="border-slate-400"
-                />
-              </th>
-              <th className="p-3 font-semibold w-16 min-w-[48px] text-center">
-                <span className="text-xs">訂單<br/>編號</span>
-              </th>
-              <th className="p-3 font-semibold w-40 min-w-[120px] max-w-[180px]">客戶資訊</th>
-              <th className="p-3 font-semibold w-72 min-w-[200px] max-w-[320px]">商品摘要</th>
-              <th className="p-3 font-semibold w-24 min-w-[80px] text-right">總金額</th>
-              <th className="p-3 font-semibold w-28 min-w-[112px] whitespace-nowrap">到貨日期</th>
-              <th className="p-3 font-semibold w-32 min-w-[120px] max-w-[160px]">備註</th>
-              <th className="p-3 font-semibold w-28 min-w-[112px] whitespace-nowrap">訂單狀態</th>
-              <th className="p-3 font-semibold w-24 min-w-[100px]">款項狀態</th>
-              <th className="p-3 font-semibold w-16 min-w-[64px] text-center">操作</th>
-            </tr>
-          </thead>
-          <tbody className="bg-white divide-y divide-slate-100">
-            {loading ? (
-              <tr>
-                <td colSpan={10} className="p-8 text-center text-slate-500">
-                  <div className="flex items-center justify-center gap-2">
-                    <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-slate-500"></div>
-                    載入中...
-                  </div>
-                </td>
-              </tr>
-            ) : orders.length === 0 && loadError ? (
-              <tr>
-                <td colSpan={10} className="p-8 text-center text-red-600">訂單清單無法載入，請重新讀取。</td>
-              </tr>
-            ) : orders.length === 0 ? (
-              <tr>
-                <td colSpan={10} className="p-8 text-center text-slate-500">
-                  <div className="flex flex-col items-center gap-2">
-                    <div className="text-slate-400 text-lg">📋</div>
-                    無訂單資料
-                  </div>
-                </td>
-              </tr>
-            ) : (
-              orders.map((order, index) => (
-                <tr
-                  key={order.id}
-                  className={cn(
-                    "transition-all duration-200 cursor-pointer group",
-                    "hover:bg-gradient-to-r hover:from-blue-50/50 hover:to-indigo-50/50",
-                    "hover:shadow-sm",
-                    selected.includes(order.id)
-                      ? "bg-gradient-to-r from-blue-100/70 to-indigo-100/70 shadow-sm"
-                      : index % 2 === 0 ? "bg-white" : "bg-slate-50/30"
-                  )}
-                  onClick={() => onOrderClick(order, updateOrderInList)}
-                >
-                  <td className="p-3 w-10" onClick={(e) => e.stopPropagation()}>
-                    <Checkbox
-                      checked={selected.includes(order.id)}
-                      onCheckedChange={(checked) => handleSelectOrder(order.id, !!checked)}
-                      aria-label={`選擇訂單 ${order.orderNumber}`}
-                      className="border-slate-400 data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600"
-                    />
-                  </td>
-                  <td className="p-3 w-24 text-center">
-                    <span className="whitespace-nowrap rounded bg-slate-100 px-2 py-1 font-mono text-xs text-slate-600">
-                      {order.orderNumber}
-                    </span>
-                  </td>
-                  <td className="p-3 w-40 max-w-[180px]">
-                    <div className="space-y-1">
-                      <div className="font-medium text-slate-900 break-words">{order.customer.name}</div>
-                      <div className="flex items-center gap-1">
-                        <div className="text-xs text-slate-500 break-words font-mono">{order.customer.phone}</div>
-                        {isOrderDuplicate(order, allOrders) && (
-                          <div title="重複電話號碼">
-                            <AlertTriangle className="h-3 w-3 text-red-500 flex-shrink-0" />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </td>
-                  <td className="p-3 w-72 max-w-[320px]">
-                    <div className="text-sm text-slate-700 whitespace-pre-line break-words line-clamp-2">
-                      {order.items.map(item => `${item.product} x${item.quantity}`).join('、')}
-                    </div>
-                  </td>
-                  <td className="p-3 w-24 text-right">
-                    <span className="font-semibold text-slate-900">${order.total}</span>
-                  </td>
-                  <td className="p-3 w-28 whitespace-nowrap">
-                    <span className="whitespace-nowrap text-sm text-slate-700">{order.dueDate}</span>
-                  </td>
-                  <td className="p-3 w-32 max-w-[160px]">
-                    <div className="text-sm text-slate-600 whitespace-pre-line break-words line-clamp-2">
-                      {order.notes || <span className="text-slate-400 italic">無備註</span>}
-                    </div>
-                  </td>
-                  <td className="p-3">
-                    <StatusBadge status={order.status as '訂單確認中' | '已抄單' | '已出貨' | '取消訂單'} />
-                  </td>
-                  <td className="p-3">
-                    <PaymentStatusBadge status={order.paymentStatus} />
-                  </td>
-                  <td className="p-3 w-16 text-center" onClick={(e) => e.stopPropagation()}>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-11 w-11 text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100"
-                      onClick={() => handleDeleteOrder(order.id)}
-                      aria-label={`刪除訂單 ${order.orderNumber}`}
-                    >
-                      <Trash className="h-4 w-4" />
-                    </Button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+        <OrderListTable
+          orders={orders}
+          allOrders={allOrders}
+          loading={loading}
+          loadError={loadError}
+          selected={selected}
+          onSelectAll={handleSelectAll}
+          onSelectOrder={handleSelectOrder}
+          onRowClick={(order) => onOrderClick(order, updateOrderInList)}
+          onDeleteOrder={handleDeleteOrder}
+        />
       )}
 
       {/* 分頁控制 */}
       {!loading && totalPages > 1 && (
-        <div className="p-4 flex flex-col sm:flex-row justify-between items-center gap-3 border-t">
-          <div className="text-sm text-muted-foreground order-2 sm:order-1">
-            顯示 {((currentPage - 1) * itemsPerPage) + 1} 至 {Math.min(currentPage * itemsPerPage, allOrders.length)} 筆，共 {allOrders.length} 筆
-          </div>
-          <div className="flex flex-wrap justify-center items-center gap-2 order-1 sm:order-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => handlePageChange(currentPage - 1)}
-              disabled={currentPage === 1}
-              className="px-3 h-11"
-            >
-              <ChevronLeft className="h-4 w-4" />
-              <span className="ml-1">上一頁</span>
-            </Button>
-
-            <div className="flex items-center gap-1">
-              {/* 顯示頁碼 */}
-              {Array.from({ length: Math.min(totalPages, 5) }).map((_, i) => {
-                // 計算頁碼顯示邏輯，最多顯示 5 個頁碼
-                const pageNumbersToShow = 5;
-                let startPage = Math.max(1, currentPage - Math.floor(pageNumbersToShow / 2));
-                const endPage = Math.min(totalPages, startPage + pageNumbersToShow - 1);
-
-                // 調整 startPage，確保顯示的頁碼數量是固定的
-                startPage = Math.max(1, endPage - pageNumbersToShow + 1);
-
-                const pageNumber = startPage + i;
-                // 確保不超過總頁數
-                if (pageNumber > totalPages) {return null;}
-
-                return (
-                  <Button
-                    key={pageNumber}
-                    variant={pageNumber === currentPage ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => handlePageChange(pageNumber)}
-                    className={`px-3 h-11 min-w-11 ${pageNumber === currentPage ? 'bg-primary text-primary-foreground' : ''}`}
-                  >
-                    {pageNumber}
-                  </Button>
-                );
-              })}
-            </div>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => handlePageChange(currentPage + 1)}
-              disabled={currentPage === totalPages}
-              className="px-3 h-11"
-            >
-              <span className="mr-1">下一頁</span>
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
+        <OrderPagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          itemsPerPage={itemsPerPage}
+          totalItems={allOrders.length}
+          onPageChange={handlePageChange}
+        />
       )}
 
       {/* 已選擇筆數與列印按鈕，顯示父元件傳入的 selected 長度 */}
