@@ -2,6 +2,7 @@ import OrderOperationsPage from './OrderOperationsPage';
 import ManualOrderPage from './ManualOrderPage';
 import ProductManagementPage from './ProductManagementPage';
 import DeliveryDateSettingsPage from './DeliveryDateSettingsPage';
+import CvsStoresPage from './CvsStoresPage';
 import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -28,7 +29,7 @@ import { downloadQuickStoreXlsx } from '@/utils/exportQuickStoreXlsx';
 import { Download, Printer, AlertTriangle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
-const PAGE_MODES: readonly PageMode[] = ['orders', 'customers', 'products', 'delivery-settings', 'operations', 'manual'];
+const PAGE_MODES: readonly PageMode[] = ['orders', 'customers', 'products', 'delivery-settings', 'operations', 'manual', 'stores'];
 const parsePageMode = (value: string | null): PageMode | null =>
   PAGE_MODES.find(mode => mode === value) ?? null;
 
@@ -550,6 +551,7 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
         {pageMode === 'manual' && <ManualOrderPage onCreated={()=>{handleOrdersChange();updateCustomerStats();setCustomerDashboardRefreshTrigger(previous=>previous+1);}} />}
         {pageMode === 'products' && <ProductManagementPage />}
         {pageMode === 'delivery-settings' && <DeliveryDateSettingsPage />}
+        {pageMode === 'stores' && <CvsStoresPage />}
         </main>
       </div>
 

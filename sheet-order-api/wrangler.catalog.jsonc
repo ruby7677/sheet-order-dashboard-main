@@ -22,9 +22,11 @@
       "migrations_dir": "migrations"
     }
   ],
+  "r2_buckets": [{ "binding": "SHARED_CVS_STORES", "bucket_name": "shared-cvs-stores" }],
   "env": {
     "production": {
       "name": "lopokao-catalog",
+      "r2_buckets": [{ "binding": "SHARED_CVS_STORES", "bucket_name": "shared-cvs-stores" }],
       "workers_dev": true,
       "preview_urls": false,
       "vars": {

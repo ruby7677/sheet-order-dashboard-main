@@ -4,6 +4,14 @@ import { safeOperationsPaginationError, validateOperationsPageCursorScope, valid
 
 const checkoutListSchema = z.object({ action: z.literal('list') }).strict();
 const checkoutStoreSchema = z.object({action:z.literal('store_search'),query:z.string().trim().min(1).max(100)}).strict();
+const storeVersionSchema = z.string().regex(/^\d{14}-[0-9a-f]{6}$/);
+export const storeSyncStatusSchema = z.object({ action: z.literal('store_sync_status') }).strict();
+export const storeSyncPreviewSchema = z.object({ action: z.literal('store_sync_preview'), version: storeVersionSchema }).strict();
+export const storeSyncApplySchema = z.object({
+  action: z.literal('store_sync_apply'),
+  version: storeVersionSchema,
+  expected_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+}).strict();
 const checkoutManualStatusSchema = z.object({action:z.literal('manual_status'),order_id:z.string().uuid()}).strict();
 const checkoutListPageSchema = z.object({
   action: z.literal('list_page'),
@@ -18,7 +26,17 @@ export const checkoutMutationSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('close_missing_primary'), order_id: z.string().uuid(), reason: z.string().trim().min(3).max(300) }).strict(),
   z.object({ action: z.literal('close_sms_unresolved'), order_id: z.string().uuid(), reason: z.string().trim().min(3).max(300) }).strict(),
 ]);
-export const checkoutRequestSchema = z.union([checkoutListSchema, checkoutListPageSchema, checkoutMutationSchema, manualCheckoutSchema, checkoutStoreSchema, checkoutManualStatusSchema]);
+export const checkoutRequestSchema = z.union([
+  checkoutListSchema,
+  checkoutListPageSchema,
+  checkoutMutationSchema,
+  manualCheckoutSchema,
+  checkoutStoreSchema,
+  checkoutManualStatusSchema,
+  storeSyncStatusSchema,
+  storeSyncPreviewSchema,
+  storeSyncApplySchema,
+]);
 export type CheckoutGatewayRequest = z.infer<typeof checkoutRequestSchema>;
 
 export interface CheckoutServiceBinding {

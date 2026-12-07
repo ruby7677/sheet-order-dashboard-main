@@ -31,6 +31,7 @@
       "id": "local-dev-only"
     }
   ],
+  "r2_buckets": [{ "binding": "SHARED_CVS_STORES", "bucket_name": "shared-cvs-stores" }],
   "env": {
     "production": {
       "name": "sheet-order-api",
@@ -46,7 +47,8 @@
         {
           "binding": "PRODUCT_IMAGES",
           "bucket_name": "lopokao-product-images"
-        }
+        },
+        { "binding": "SHARED_CVS_STORES", "bucket_name": "shared-cvs-stores" }
       ],
       "services": [
         {

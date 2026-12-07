@@ -48,6 +48,7 @@ const App = () => (
               <Route path="/manual-orders" element={<ProtectedRoute><Index initialMode="manual" /></ProtectedRoute>} />
               <Route path="/products" element={<ProtectedRoute><Index initialMode="products" /></ProtectedRoute>} />
               <Route path="/delivery-settings" element={<ProtectedRoute><Index initialMode="delivery-settings" /></ProtectedRoute>} />
+              <Route path="/stores" element={<ProtectedRoute><Index initialMode="stores" /></ProtectedRoute>} />
               {AdminRoutes.map((route, idx) => (
                 <Route key={idx} path={route.path} element={route.element} />
               ))}

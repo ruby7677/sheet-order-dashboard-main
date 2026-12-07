@@ -12,13 +12,14 @@ import {
   Calendar,
   ClipboardCheck,
   PenLine,
+  Store,
   LogOut
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import useScrollAwareMenu from '@/hooks/useScrollAwareMenu';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 
-export type PageMode = 'orders' | 'customers' | 'products' | 'delivery-settings' | 'operations' | 'manual';
+export type PageMode = 'orders' | 'customers' | 'products' | 'delivery-settings' | 'operations' | 'manual' | 'stores';
 
 interface ModernSidebarProps {
   pageMode: PageMode;
@@ -231,6 +232,7 @@ const ModernSidebar: React.FC<ModernSidebarProps> = ({
     {id:'operations' as const,label:'待辦對帳',icon:ClipboardCheck,description:'待確認操作與紀錄',onClick:()=>onPageModeChange('operations')},
     {id:'products' as const,label:'商品設定',icon:Package,description:'商品資料與庫存',onClick:()=>onPageModeChange('products')},
     {id:'delivery-settings' as const,label:'到貨日期設定',icon:Calendar,description:'前台可選到貨日期',onClick:()=>onPageModeChange('delivery-settings')},
+    {id:'stores' as const,label:'7-11 門市',icon:Store,description:'門市同步與抓取管理',onClick:()=>onPageModeChange('stores')},
     {id:'manual' as const,label:'手抄單',icon:PenLine,description:'管理員代客建立訂單',onClick:()=>onPageModeChange('manual')},
   ];
 

@@ -9,6 +9,7 @@ import {AccessError,allowedOrigins,verifyAccessToken} from './security/access';
 import type {AdminIdentity} from './security/access';
 import {checkoutReconciliation} from './services/CheckoutReconciliation';
 import {checkoutRequestSchema} from './services/CheckoutGateway';
+import {getSharedCvsStoreObject, SHARED_CVS_VERSION_PATTERN} from './services/SharedStores';
 const app=new Hono<{Bindings:Env}>();
 app.use('*',bodyLimit({maxSize:32768,onError:c=>c.json({success:false,message:'請求過大'},413)}));
 app.use('*',async(c,next)=>{c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');await next();});
@@ -34,7 +35,10 @@ app.post('/internal/checkout-reconciliation',async c=>{
   }
   return c.json({success:false,message:'對帳操作格式錯誤'},400);
  }
- if(parsed.data.action==='create_manual'&&!(c.env as Env&{ADMIN_WRITE_EMAILS?:string}).ADMIN_WRITE_EMAILS?.split(',').map(email=>email.trim().toLowerCase()).includes(identity.email))return c.json({success:false,message:'此帳號沒有手抄單建立權限'},403);
+ if(parsed.data.action==='create_manual'||parsed.data.action==='store_sync_apply'){
+  const canWrite=(c.env as Env&{ADMIN_WRITE_EMAILS?:string}).ADMIN_WRITE_EMAILS?.split(',').map(email=>email.trim().toLowerCase()).includes(identity.email);
+  if(!canWrite)return c.json({success:false,message:parsed.data.action==='create_manual'?'此帳號沒有手抄單建立權限':'此帳號沒有門市同步套用權限'},403);
+ }
  try{const data=await checkoutReconciliation(c.env.SERVICE_HMAC_SECRET,identity.email,parsed.data);return c.json({success:true,data});}
  catch(error){const safe=error instanceof OrderConflict?safeOperationsPaginationError(error.code,error.status):null;if(safe)return c.json({success:false,code:safe.code,message:safe.message},safe.status);return c.json({success:false,message:'下單核對尚未完成，沒有自動補寫或重寄'},503);}
 });
@@ -44,5 +48,21 @@ app.post('/service/reservations/status',async c=>{const v=z.object({ids:z.array(
 app.post('/service/reserve',async c=>c.json({success:true,data:await new CatalogService(c.env.CATALOG_DB!).reserve(await c.req.json())}));
 app.post('/service/transition',async c=>{const v=await c.req.json<{id:string;fingerprint:string;state:string}>();if(!['submitting','confirmed'].includes(v.state))throw new CatalogError(400,'狀態格式錯誤');await new CatalogService(c.env.CATALOG_DB!).transition(v.id,v.fingerprint,v.state as 'submitting'|'confirmed');return c.json({success:true});});
 app.post('/service/release',async c=>{const v=await c.req.json<{id:string;fingerprint:string}>();await new CatalogService(c.env.CATALOG_DB!).release(v.id,v.fingerprint);return c.json({success:true});});
+app.get('/service/shared-stores/:version',async c=>{
+ const version=c.req.param('version');
+ if(!SHARED_CVS_VERSION_PATTERN.test(version))return c.json({success:false,message:'版本代號不正確'},400);
+ const bucket=(c.env as Env&{SHARED_CVS_STORES?:R2Bucket}).SHARED_CVS_STORES;
+ if(!bucket)return c.json({success:false,message:'共享門市儲存空間（R2）尚未設定'},503);
+ const object=await getSharedCvsStoreObject(bucket,version);
+ if(!object)return c.json({success:false,message:'找不到指定版本的門市資料'},404);
+ return new Response(object.body,{
+  status:200,
+  headers:{
+   'Content-Type':'text/csv; charset=utf-8',
+   'X-Store-Sha256':object.customMetadata?.sha256||'',
+   'Cache-Control':'no-store',
+  },
+ });
+});
 app.notFound(c=>c.json({success:false},404));
 export default app;

@@ -8,9 +8,9 @@ import {createSQLiteTestDatabase} from './sqlite-d1-adapter.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),require=createRequire(new URL('../node_modules/wrangler/package.json',import.meta.url));
 const esbuild=require('esbuild');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'lopokao-catalog-test-'));
-fs.writeFileSync(path.join(temp,'entry.ts'),`export {CatalogService,CatalogError,validateProduct,visibleProducts} from ${JSON.stringify(path.join(root,'src/services/CatalogService.ts'))};export {default as catalogApp} from ${JSON.stringify(path.join(root,'src/catalogWorker.ts'))};`);
+fs.writeFileSync(path.join(temp,'entry.ts'),`export {validateSharedCsvBytes} from ${JSON.stringify(path.join(root,'src/services/SharedStores.ts'))};export {CatalogService,CatalogError,validateProduct,visibleProducts} from ${JSON.stringify(path.join(root,'src/services/CatalogService.ts'))};export {default as catalogApp} from ${JSON.stringify(path.join(root,'src/catalogWorker.ts'))};`);
 await esbuild.build({entryPoints:[path.join(temp,'entry.ts')],bundle:true,format:'esm',platform:'browser',outfile:path.join(temp,'entry.mjs')});
-const {CatalogService,validateProduct,catalogApp}=await import(pathToFileURL(path.join(temp,'entry.mjs')).href);
+const {CatalogService,validateProduct,catalogApp,validateSharedCsvBytes}=await import(pathToFileURL(path.join(temp,'entry.mjs')).href);
 const db=createSQLiteTestDatabase();
 try{
  const schema=fs.readFileSync(path.join(root,'migrations/0001_catalog.sql'),'utf8');
@@ -56,5 +56,17 @@ try{
  assert.equal((await catalogApp.request(url,{headers},env)).status,200);
  assert.equal((await catalogApp.request(url,{headers:{...headers,'X-Service-Time':String(Number(timestamp)-1000)}},env)).status,401);
  assert.equal((await catalogApp.request('https://catalog.invalid/service/reserve',{method:'POST',headers,body:'{}'},env)).status,401,'Signature binds method, path and body');
+ const storeVersion='20261207000000-abcdef',storePath='/service/shared-stores/'+storeVersion,storeUrl='https://catalog.invalid'+storePath;
+ const storeEnv={...env,SHARED_CVS_STORES:{get:async objectKey=>objectKey===storeVersion+'.csv'?{body:'csv-body',customMetadata:{sha256:'9'.repeat(64)}}:null}};
+ const signGet=async target=>({'X-Service-Time':timestamp,'X-Service-Nonce':nonce,'X-Service-Signature':Buffer.from(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(['GET',target,timestamp,nonce,bodyHash].join('\n')))).toString('hex')});
+ assert.equal((await catalogApp.request(storeUrl,{},storeEnv)).status,401);
+ assert.equal((await catalogApp.request(storeUrl,{headers},storeEnv)).status,401,'Signature for another path must not download stores');
+ const download=await catalogApp.request(storeUrl,{headers:await signGet(storePath)},storeEnv);
+ assert.equal(download.status,200);assert.equal(download.headers.get('X-Store-Sha256'),'9'.repeat(64));assert.match(download.headers.get('Content-Type'),/^text\/csv/);assert.equal(await download.text(),'csv-body');
+ const missing='/service/shared-stores/20261206000000-abcdef';
+ assert.equal((await catalogApp.request('https://catalog.invalid'+missing,{headers:await signGet(missing)},storeEnv)).status,404);
+ const csvBytes=text=>new TextEncoder().encode(text),row='台北市,中山區,000001,民權東路,甲,台北市中山區民權東路1號\r\n';
+ assert.deepEqual(validateSharedCsvBytes(csvBytes(row.repeat(2)),{minRows:1}),{ok:true,rows:2});
+ for(const bad of ['','\uFEFF'+row,'訂單日期,姓名,電話,地址,金額,備註\r\n'+row,row+'\r\n'+row,row])assert.equal(validateSharedCsvBytes(csvBytes(bad),{minRows:2}).ok,false);
  console.log('PASS: isolated real SQLite transactions, last-item concurrency, admin/checkout conflict, idempotency, safe release, Sunday rules, snapshots and HMAC boundaries. No Google or production data calls.');
 }finally{db.close();if(path.resolve(temp).startsWith(path.resolve(os.tmpdir())+path.sep)&&path.basename(temp).startsWith('lopokao-catalog-test-'))fs.rmSync(temp,{recursive:true,force:true});}
