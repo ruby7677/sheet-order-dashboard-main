@@ -6,6 +6,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 這是一個蘿蔔糕訂購系統的後台管理 Dashboard，具備訂單管理、客戶管理、統計分析等功能。系統採用前後端分離架構，前端使用 React + TypeScript + Vite + Tailwind CSS v4，後端以 Cloudflare Workers API 為主（搭配本倉庫 `api/` 傳統 PHP 端點與 Cloudflare KV／D1／R2 儲存層）。
 
+## 提交與推送
+
+- 本倉庫沒有長期推送授權；全域 `git-workflow` 的「完成即 commit 與 push」在此不適用，以本段為準（專案規則優先）。
+- 任務完成並通過驗證後可在 `main` 提交，逐一 `git add` 本次改動的檔案，不用 `git add .`／`-A`。
+- 推送 `main` 會觸發 Pages 自動部署；動到 Workers 須先部署 Worker 再推送。**推送前須使用者明確同意**。
+- 驗證失敗或 checker 判定「有回歸風險」時不提交。
+- 禁止 `--force`、`--no-verify`。
+
 ## 分派流程
 
 門檻、角色與標準流程見 [AGENTS.md](AGENTS.md)「分派流程」；Cospan／agy 的呼叫方式、模型與權限、審查做法見全域規則 `agy-dispatch.md`（`E:\AIData\.claude\rules\`）。在 Claude Code CLI 中：explorer 為本機子代理；修改程式碼優先經 Cospan（agy）交給 `gemini-4-hydrogen-medium`（fixer-gemini），同時有兩件彼此獨立的修補或 Gemini 忙碌時改用 `fixer` 子代理；審查經 Cospan（agy）交給 `gemini-4-neon-high`，Cospan／agy 無法使用時才用 `checker` 子代理。

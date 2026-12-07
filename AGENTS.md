@@ -9,7 +9,7 @@
 | 前端 Dashboard | `src/App.tsx`、`src/routes/adminRoutes.tsx`、`src/services/`、`src/components/` | React 18＋TypeScript＋Vite 7（react-swc）＋Tailwind CSS v4；API 統一經 `src/services/adminApi.ts` 走同源 `/api`。 |
 | Pages 代理層 | `functions/api/` | 生產環境透過 service binding `env.ADMIN_API` 將 `/api` 轉發至 Workers API。 |
 | Workers API | `sheet-order-api/src/`、`sheet-order-api/wrangler.jsonc` | Hono＋OpenAPI；使用 KV (`CACHE_KV`)、D1 (`CATALOG_DB`)、R2 (`PRODUCT_IMAGES`)。 |
-| 傳統 PHP 端點 | `api/` | Google Sheets 整合用舊 PHP 端點；調整前先核對 `src/services/` 與本機 `D:\xampp\htdocs\lopokao\api\`。 |
+| 傳統 PHP 端點 | `api/` | Google Sheets 整合用舊 PHP 端點；調整前先核對 `src/services/`。注意：後台 Worker 也會呼叫前台倉庫 `D:\xampp\htdocs\lopokao\api\`（如 `order_reconciliation.php`），那是另一份程式，兩邊不可混為同一份。 |
 
 ## 常用驗證指令
 
