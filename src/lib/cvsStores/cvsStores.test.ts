@@ -1,7 +1,9 @@
 // 路名與 CSV 規則須與潮吉站一致（共用同一份共享區）；案例沿用潮吉 tests/frontend/cvs-road-name.test.mjs。
 import { describe, expect, it } from 'vitest';
 import { roadName, toCsv, toFinalRows } from './cvs-road-name.js';
-import { parseCsv } from './cvs-stores-data.js';
+import { CITY_SLUGS, parseCsv, planStoreUpload } from './cvs-stores-data.js';
+import { buildFetchedCsv, fetchOfficialStores } from './cvs-stores-fetch.js';
+import { prepareSharedCsv } from './cvs-stores-shared.js';
 
 describe('cvs-road-name', () => {
   it.each([
@@ -29,5 +31,36 @@ describe('cvs-road-name', () => {
     ]);
     expect(rows.map((row) => row[2])).toEqual(['000001', '000002']);
     expect(parseCsv(toCsv(rows))).toEqual(rows);
+  });
+
+  it('buildFetchedCsv 與單遍解析複用通過共享預檢', () => {
+    const byCity = new Map<string, string[][]>();
+    const cities = Object.keys(CITY_SLUGS);
+    cities.forEach((city, idx) => {
+      byCity.set(city, [[city, '甲區', String(200000 + idx), `測試店${idx}`, `${city}甲區中正路${idx + 1}號`]]);
+    });
+    const { csv } = buildFetchedCsv(byCity);
+    const plan = planStoreUpload(csv, {});
+    expect(plan.blockers).toHaveLength(0);
+    expect(plan.total).toBe(22);
+    const prepared = prepareSharedCsv(csv, plan, { minRows: 22, maxRows: 100 });
+    expect(prepared.ok).toBe(true);
+    expect(prepared.rows).toBe(22);
+  });
+
+  it('fetchOfficialStores 支援並發抓取並維持縣市順序', async () => {
+    const cities = Object.keys(CITY_SLUGS).slice(0, 4);
+    const result = await fetchOfficialStores(
+      async ({ city }: { city: string }) => ({
+        city,
+        towns_total: 1,
+        next_offset: null,
+        rows: [['甲區', String(300000 + cities.indexOf(city)), `${city}店`, `${city}甲區路1號`]],
+        failed: [],
+      }),
+      { cities, concurrency: 3, interval: 0, wait: async () => {} },
+    );
+    expect(result.failed).toEqual([]);
+    expect([...result.byCity.keys()]).toEqual(cities);
   });
 });

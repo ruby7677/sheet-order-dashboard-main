@@ -1,6 +1,7 @@
 import {catalogVersionDiagnostic,checkoutGateway,checkoutMutationSchema,CheckoutGatewayError,storeSyncApplySchema,storeSyncPreviewSchema}from './services/CheckoutGateway';
 import {fetchCvsStoresFromEmap}from './services/CvsStoresFetch';
 import {listSharedCvsStores,saveSharedCvsStores,SHARED_CVS_MAX_BYTES}from './services/SharedStores';
+import {getLatestSharedCatalog,resetEdgeStoreCatalogCache,searchSharedStoresAtEdge}from './services/StoreCatalogEdge';
 import type {CheckoutServiceBinding} from './services/CheckoutGateway';
 import {z}from 'zod';
 import {manualOrderInputSchema,manualGatewayResultSchema} from './services/ManualOrderContract';
@@ -102,6 +103,7 @@ app.post('/api/stores/shared', bodyLimit({ maxSize: SHARED_CVS_MAX_BYTES, onErro
   try {
     const saved = await saveSharedCvsStores(bucket, bytes, c.req.header('X-Store-Fetched-At'));
     if (!saved.ok) return c.json({ success: false, message: saved.error }, saved.status);
+    resetEdgeStoreCatalogCache();
     return c.json({ success: true, version: saved.version, count: saved.count, sha256: saved.sha256, fetched_at: saved.fetched_at });
   } catch {
     console.error('shared_stores_save_failed');
@@ -130,14 +132,36 @@ app.post('/api/manual-orders',async c=>{
  try{const result=manualGatewayResultSchema.parse(await checkoutGateway((c.env as Env&{CATALOG_API?:CheckoutServiceBinding}).CATALOG_API,c.req.header('Cf-Access-Jwt-Assertion')||'',{action:'create_manual',...parsed.data},c.get('admin').email));if(result.result.success&&c.env.CACHE_KV)await c.env.CACHE_KV.delete(CacheService.generateKey('admin_dashboard_v2')).catch(()=>console.error('manual_dashboard_cache_clear_failed'));return c.json(result.result,result.status);}
  catch(error){const failure=checkoutGatewayFailure('reconcile',error);return c.json({success:false,message:'入單結果尚待確認，請保留此頁並核對原單',safe_to_restart:false,code:failure.code},failure.status);}
 });
-app.get('/api/manual-orders/stores',async c=>{const query=c.req.query('query')||'';if(!query.trim()||query.length>100)return c.json({success:false,message:'請輸入門市名稱、地址或店號'},400);try{const data=await checkoutGateway((c.env as Env&{CATALOG_API?:CheckoutServiceBinding}).CATALOG_API,c.req.header('Cf-Access-Jwt-Assertion')||'',{action:'store_search',query});if(!Array.isArray(data))throw new Error('INVALID_STORES');return c.json({success:true,data});}catch{return c.json({success:false,message:'門市搜尋暫時無法完成，請稍後再試'},503);}});
+app.get('/api/manual-orders/stores',async c=>{const query=c.req.query('query')||'';if(!query.trim()||query.length>100)return c.json({success:false,message:'請輸入門市名稱、地址或店號'},400);const sharedBucket=(c.env as Env&{SHARED_CVS_STORES?:R2Bucket}).SHARED_CVS_STORES;if(sharedBucket){try{const edgeData=await searchSharedStoresAtEdge(sharedBucket,query);if(edgeData!==null)return c.json({success:true,data:edgeData});}catch{/* 共享區暫不可用時自動降級到既有 XAMPP 查詢 */}}try{const data=await checkoutGateway((c.env as Env&{CATALOG_API?:CheckoutServiceBinding}).CATALOG_API,c.req.header('Cf-Access-Jwt-Assertion')||'',{action:'store_search',query});if(!Array.isArray(data))throw new Error('INVALID_STORES');return c.json({success:true,data});}catch{return c.json({success:false,message:'門市搜尋暫時無法完成，請稍後再試'},503);}});
+app.get('/api/stores/catalog', async c => {
+  const bucket = (c.env as Env & { SHARED_CVS_STORES?: R2Bucket }).SHARED_CVS_STORES;
+  if (!bucket) return c.json({ success: false, message: '共享門市儲存空間（R2）尚未設定' }, 503);
+  try {
+    const latest = await getLatestSharedCatalog(bucket);
+    if (!latest) return c.json({ success: false, message: '尚無可用共享門市資料' }, 404);
+    const etag = `"${latest.sha256 || latest.version}"`;
+    if (c.req.header('If-None-Match') === etag) return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': 'private, max-age=300' } });
+    return new Response(latest.text, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Cache-Control': 'private, max-age=300',
+        ETag: etag,
+        'X-Store-Version': latest.version,
+        'X-Store-Sha256': latest.sha256,
+      },
+    });
+  } catch {
+    return c.json({ success: false, message: '共享門市儲存空間暫時無法使用' }, 503);
+  }
+});
 app.get('/api/manual-orders/status',async c=>{const id=z.string().uuid().safeParse(c.req.query('id'));if(!id.success)return c.json({success:false,message:'訂單識別不正確'},400);try{const data=await checkoutGateway((c.env as Env&{CATALOG_API?:CheckoutServiceBinding}).CATALOG_API,c.req.header('Cf-Access-Jwt-Assertion')||'',{action:'manual_status',order_id:id.data});return c.json({success:true,data});}catch{return c.json({success:false,message:'原單資料尚無法恢復，請保留原頁或到待辦核對'},409);}});
 app.post('/api/stores/fetch', async c => {
-  const body = await c.req.json<{ city?: unknown; offset?: unknown }>().catch(() => null);
+  const body = await c.req.json<{ city?: unknown; offset?: unknown; limit?: unknown }>().catch(() => null);
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return c.json({ success: false, message: '請求格式錯誤', error: '請求格式錯誤' }, 400);
   }
-  const result = await fetchCvsStoresFromEmap(body.city, body.offset);
+  const result = await fetchCvsStoresFromEmap(body.city, body.offset, body.limit, new URL(c.req.url).origin);
   if (result.status !== 200) {
     return c.json({ success: false, message: result.body.error, error: result.body.error }, result.status);
   }

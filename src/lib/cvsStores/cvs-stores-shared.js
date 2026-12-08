@@ -22,7 +22,9 @@ export function prepareSharedCsv(csvText, plan, { minRows = SHARED_MIN_ROWS, max
     blockers.push(`有 ${plan.skipped} 列格式不合規，修正後才能存到共享區`);
   }
 
-  const rows = parseCsv(csvText);
+  const rows = plan?._parsed?.length === csvText.length && Array.isArray(plan._parsed.rows)
+    ? plan._parsed.rows
+    : parseCsv(csvText);
   const hasHeader = rows[0]?.[0] === "縣市" && !/^\d{6}$/.test(rows[0]?.[2] || "");
   const dataRows = hasHeader ? rows.slice(1) : rows;
   const cleanRows = [];

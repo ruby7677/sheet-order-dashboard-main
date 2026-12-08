@@ -31,6 +31,7 @@ export class FetchAbortedError extends StoresApiError {
 export interface StoreFetchRequestBody {
   city: string;
   offset: number;
+  limit?: number;
 }
 
 export interface StoreFetchResponse {
@@ -301,7 +302,12 @@ export function fetchOfficialStores(
       throw error;
     }
   };
-  return rawFetchOfficialStores(request, rest) as Promise<FetchOfficialStoresResult>;
+  return rawFetchOfficialStores(request, {
+    concurrency: 3,
+    interval: 0,
+    limit: 6,
+    ...rest,
+  }) as Promise<FetchOfficialStoresResult>;
 }
 
 export function buildFetchedCsv(byCity: Map<string, string[][]>): { rows: string[][]; csv: string } {

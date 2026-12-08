@@ -10,11 +10,22 @@ export const CITY_SLUGS = {
   "台東縣": "taitung", "澎湖縣": "penghu", "金門縣": "kinmen", "連江縣": "lienchiang"
 };
 
-/** 解析 CSV（支援雙引號欄位內的逗號）。 */
+const zhCollator = new Intl.Collator("zh-Hant");
+
+/** 解析 CSV（支援雙引號欄位內的逗號；無雙引號列走快速切分路徑）。 */
 export function parseCsv(text) {
   const rows = [];
-  for (const line of text.replace(/^﻿/, "").split(/\r?\n/)) {
-    if (!line.trim()) continue;
+  const clean = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  const lines = clean.split(/\r?\n/);
+  for (let li = 0; li < lines.length; li += 1) {
+    const line = lines[li];
+    if (!line || !line.trim()) continue;
+    if (!line.includes('"')) {
+      const parts = line.split(",");
+      for (let i = 0; i < parts.length; i += 1) parts[i] = parts[i].trim();
+      rows.push(parts);
+      continue;
+    }
     const cells = [];
     let cell = "";
     let quoted = false;
@@ -22,11 +33,11 @@ export function parseCsv(text) {
       const char = line[i];
       if (char === '"' && quoted && line[i + 1] === '"') { cell += '"'; i += 1; }
       else if (char === '"') quoted = !quoted;
-      else if (char === "," && !quoted) { cells.push(cell); cell = ""; }
+      else if (char === "," && !quoted) { cells.push(cell.trim()); cell = ""; }
       else cell += char;
     }
-    cells.push(cell);
-    rows.push(cells.map((value) => value.trim()));
+    cells.push(cell.trim());
+    rows.push(cells);
   }
   return rows;
 }
@@ -58,8 +69,8 @@ export function buildStoreFiles(cities) {
   for (const [city, slug] of Object.entries(CITY_SLUGS)) {
     const districts = cities.get(city);
     if (!districts) continue;
-    const sorted = [...districts.keys()].sort((a, b) => a.localeCompare(b, "zh-Hant"));
-    const data = Object.fromEntries(sorted.map((district) => [district, districts.get(district).sort((a, b) => a[1].localeCompare(b[1], "zh-Hant"))]));
+    const sorted = [...districts.keys()].sort(zhCollator.compare);
+    const data = Object.fromEntries(sorted.map((district) => [district, districts.get(district).sort((a, b) => zhCollator.compare(a[1], b[1]))]));
     total += sorted.reduce((sum, district) => sum + data[district].length, 0);
     index.push([city, slug, sorted]);
     files[slug] = data;
@@ -147,7 +158,7 @@ export function planStoreUpload(csvText, currentFiles = {}) {
   if (duplicates.length) blockers.push(`店號重複 ${duplicates.length} 筆，例如 ${duplicates[0]}`);
   if (shrink > MAX_SHRINK_RATIO) blockers.push(`門市總數從 ${beforeTotal} 減為 ${total}（少 ${(shrink * 100).toFixed(1)}%，超過 ${MAX_SHRINK_RATIO * 100}% 上限），請確認 CSV 是否完整`);
   if (!total) blockers.push("CSV 內沒有可用的門市資料（需要 6 欄：縣市,鄉鎮區,店號,路名,店名,地址）");
-  return {
+  const result = {
     files, index, total, beforeTotal, perCity, skipped, duplicates, missing, shrink, blockers,
     added: perCity.reduce((sum, row) => sum + row.added, 0),
     removed: perCity.reduce((sum, row) => sum + row.removed, 0),
@@ -155,4 +166,7 @@ export function planStoreUpload(csvText, currentFiles = {}) {
     addedList: addedList.slice(0, LIST_LIMIT),
     removedList: removedList.slice(0, LIST_LIMIT)
   };
+  // 供 prepareSharedCsv 直接複用已解析列，避免同份 CSV 在主執行緒二次解析（不可列舉以維持既有物件結構）
+  Object.defineProperty(result, "_parsed", { value: { rows, length: csvText.length }, enumerable: false });
+  return result;
 }

@@ -18,34 +18,92 @@ const isTransient = (error) => error.status === undefined || error.status === 42
 /**
  * request(body) 送出一次抓取並回傳 JSON（失敗時丟出帶 status 的錯誤，同 adminFetch）。
  * cities 預設全部縣市；只重抓失敗縣市時傳入那幾個。
- * onProgress({ city, cityIndex, cityTotal, townsDone, townsTotal }) 更新畫面。
+ * concurrency > 1 時以滑動視窗並發抓取多個縣市，遇到 429/5xx 自動退回單路避免觸發官方限流。
+ * limit 為選填每批鄉鎮數提示（由伺服器夾限在安全範圍內）。
+ * onProgress({ city, cityIndex, cityTotal, townsDone, townsTotal, citiesDone }) 更新畫面。
  * 回傳 { byCity: Map<縣市, 5 欄原始列>（只含完整抓齊的縣市）, failed: [{ city, town, reason }] }。
  */
-export async function fetchOfficialStores(request, { cities = Object.keys(CITY_SLUGS), onProgress = () => {}, wait = sleep, interval = MIN_CALL_INTERVAL_MS } = {}) {
+export async function fetchOfficialStores(request, {
+  cities = Object.keys(CITY_SLUGS),
+  onProgress = () => {},
+  wait = sleep,
+  interval = MIN_CALL_INTERVAL_MS,
+  concurrency = 1,
+  limit = undefined
+} = {}) {
   const byCity = new Map();
   const failed = [];
+  const orderedResults = new Array(cities.length);
   let lastCall = -Infinity;
-  const call = async (body) => {
-    for (let attempt = 0; ; attempt += 1) {
+  let throttleChain = Promise.resolve();
+  let effectiveConcurrency = Math.max(1, Math.min(6, Math.floor(Number(concurrency) || 1)));
+  let abortedError = null;
+  let citiesDone = 0;
+  // 並發模式先以第 1 筆請求確認登入有效，登入失效（401/403）時只送出 1 次請求即整趟停止，不浪費多路請求
+  let resolveFirstAuth;
+  let firstAuthSettled = effectiveConcurrency <= 1;
+  const firstAuthReady = firstAuthSettled ? Promise.resolve() : new Promise((resolve) => { resolveFirstAuth = resolve; });
+  const settleFirstAuth = () => {
+    if (!firstAuthSettled) {
+      firstAuthSettled = true;
+      resolveFirstAuth();
+    }
+  };
+
+  const acquireSlot = async () => {
+    if (interval <= 0) return;
+    let release;
+    const prev = throttleChain;
+    throttleChain = new Promise((resolve) => { release = resolve; });
+    await prev;
+    try {
       const gap = interval - (Date.now() - lastCall);
       if (gap > 0) await wait(gap);
       lastCall = Date.now();
+    } finally {
+      release();
+    }
+  };
+
+  const call = async (body) => {
+    const payload = limit ? { ...body, limit } : body;
+    for (let attempt = 0; ; attempt += 1) {
+      if (abortedError) throw abortedError;
+      await acquireSlot();
+      if (abortedError) throw abortedError;
       try {
-        return await request(body);
+        const res = await request(payload);
+        settleFirstAuth();
+        return res;
       } catch (error) {
-        if (!isTransient(error) || attempt >= MAX_RETRIES) throw error;
+        if (!isTransient(error) || attempt >= MAX_RETRIES) {
+          if (error.status === 401 || error.status === 403) {
+            abortedError = error;
+            settleFirstAuth();
+          }
+          throw error;
+        }
+        // 遇到 429 或 5xx 自動降回單路，避免對官方伺服器持續施壓
+        if (error.status === 429 || (error.status >= 500 && effectiveConcurrency > 1)) {
+          effectiveConcurrency = 1;
+        }
         await wait(error.status === 429 ? RATE_LIMIT_WAIT_MS : RETRY_WAIT_MS * (attempt + 1));
       }
     }
   };
-  for (const [cityIndex, city] of cities.entries()) {
+
+  let cursor = 0;
+
+  const fetchCity = async (cityIndex) => {
+    const city = cities[cityIndex];
     const raw = [];
     const cityFailed = [];
     let offset = 0;
     let townsTotal = 0;
     try {
       for (;;) {
-        onProgress({ city, cityIndex, cityTotal: cities.length, townsDone: offset, townsTotal });
+        if (abortedError) return;
+        onProgress({ city, cityIndex: Math.min(citiesDone, cities.length - 1), cityTotal: cities.length, townsDone: offset, townsTotal, citiesDone });
         const result = await call({ city, offset });
         townsTotal = Number(result.towns_total) || 0;
         for (const [town, code, name, address] of result.rows || []) raw.push([city, town, code, name, address]);
@@ -54,12 +112,38 @@ export async function fetchOfficialStores(request, { cities = Object.keys(CITY_S
         offset = result.next_offset;
       }
     } catch (error) {
-      // 登入失效或權限不足時整趟停下；其他錯誤記成這個縣市失敗，繼續抓下一個，最後一次列出
-      if (error.status === 401 || error.status === 403) throw error;
+      if (error.status === 401 || error.status === 403) {
+        abortedError = error;
+        settleFirstAuth();
+        throw error;
+      }
       cityFailed.push({ city, town: "", reason: error.message || "連線失敗" });
+    } finally {
+      settleFirstAuth();
     }
-    if (cityFailed.length) failed.push(...cityFailed);
-    else byCity.set(city, raw);
+    citiesDone += 1;
+    orderedResults[cityIndex] = { city, raw, cityFailed };
+  };
+
+  const workerLoop = async (workerId) => {
+    if (workerId > 0) await firstAuthReady;
+    while (cursor < cities.length && !abortedError) {
+      if (workerId >= effectiveConcurrency) return;
+      const idx = cursor;
+      cursor += 1;
+      await fetchCity(idx);
+    }
+  };
+
+  const workers = Array.from({ length: Math.min(effectiveConcurrency, Math.max(1, cities.length)) }, (_, i) => workerLoop(i));
+  await Promise.all(workers);
+  if (abortedError) throw abortedError;
+
+  // 依原縣市順序寫入 byCity 與 failed，確保結果與單路完全一致
+  for (const item of orderedResults) {
+    if (!item) continue;
+    if (item.cityFailed.length) failed.push(...item.cityFailed);
+    else byCity.set(item.city, item.raw);
   }
   return { byCity, failed };
 }

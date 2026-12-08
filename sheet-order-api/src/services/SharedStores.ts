@@ -120,25 +120,51 @@ export interface SharedStoreVersion {
   count: number;
   sha256: string;
   size: number;
+  has_package?: boolean;
 }
 
 export type SaveSharedStoresResult =
   | { ok: true; version: string; source: string; fetched_at: string; count: number; sha256: string }
   | { ok: false; status: 400; error: string };
 
-async function listSortedSharedObjects(bucket: R2Bucket, includeMetadata: boolean): Promise<Array<{ key: string; version: string; object: R2Object }>> {
+async function listSortedSharedObjects(bucket: R2Bucket, includeMetadata: boolean): Promise<{
+  items: Array<{ key: string; version: string; object: R2Object }>;
+  packageVersions: Set<string>;
+}> {
   const listing = await bucket.list(includeMetadata ? { include: ["customMetadata"] } : {});
   const items: Array<{ key: string; version: string; object: R2Object }> = [];
+  const packageVersions = new Set<string>();
   for (const object of listing.objects) {
     const match = object.key.match(OBJECT_PATTERN);
-    if (match?.[1]) items.push({ key: object.key, version: match[1], object });
+    if (match?.[1]) {
+      items.push({ key: object.key, version: match[1], object });
+      continue;
+    }
+    const pkgMatch = object.key.match(/^pkg\/(\d{14}-[0-9a-f]{6})\/meta\.json$/);
+    if (pkgMatch?.[1]) packageVersions.add(pkgMatch[1]);
   }
   items.sort((a, b) => (a.version < b.version ? 1 : a.version > b.version ? -1 : 0));
-  return items;
+  return { items, packageVersions };
+}
+
+async function protectedVersions(bucket: R2Bucket): Promise<Set<string>> {
+  const keep = new Set<string>();
+  try {
+    const refObj = await bucket.get("refs/chaoji.json");
+    if (refObj) {
+      const ref = await refObj.json<{ current?: unknown; keep?: unknown }>();
+      if (typeof ref.current === "string") keep.add(ref.current);
+      if (Array.isArray(ref.keep)) {
+        for (const v of ref.keep) if (typeof v === "string") keep.add(v);
+      }
+    }
+  } catch { /* 無法讀取引用檔時照既有規則只留最新 2 版 */ }
+  return keep;
 }
 
 export async function listSharedCvsStores(bucket: R2Bucket): Promise<{ versions: SharedStoreVersion[] }> {
-  const items = (await listSortedSharedObjects(bucket, true)).slice(0, SHARED_CVS_KEEP_VERSIONS);
+  const { items: sorted, packageVersions } = await listSortedSharedObjects(bucket, true);
+  const items = sorted.slice(0, SHARED_CVS_KEEP_VERSIONS);
   const versions = items.map(({ version, object }) => {
     const meta = object.customMetadata || {};
     const parsedCount = Number(meta.count);
@@ -148,7 +174,8 @@ export async function listSharedCvsStores(bucket: R2Bucket): Promise<{ versions:
       fetched_at: meta.fetchedAt || (object.uploaded instanceof Date ? object.uploaded.toISOString() : ""),
       count: Number.isInteger(parsedCount) && parsedCount > 0 ? parsedCount : 0,
       sha256: meta.sha256 || "",
-      size: object.size
+      size: object.size,
+      has_package: packageVersions.has(version)
     };
   });
   return { versions };
@@ -178,8 +205,16 @@ export async function saveSharedCvsStores(
     }
   });
 
-  const all = await listSortedSharedObjects(bucket, false);
-  const staleKeys = all.slice(SHARED_CVS_KEEP_VERSIONS).map((item) => item.key);
+  const [{ items: all, packageVersions }, pinned] = await Promise.all([
+    listSortedSharedObjects(bucket, false),
+    protectedVersions(bucket)
+  ]);
+  const staleKeys: string[] = [];
+  for (const item of all.slice(SHARED_CVS_KEEP_VERSIONS)) {
+    if (pinned.has(item.version)) continue;
+    staleKeys.push(item.key);
+    if (packageVersions.has(item.version)) staleKeys.push(`pkg/${item.version}/meta.json`);
+  }
   if (staleKeys.length) await bucket.delete(staleKeys);
 
   return { ok: true, version, source: SHARED_CVS_SOURCE, fetched_at: fetchedAt, count: checked.rows, sha256 };
