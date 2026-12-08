@@ -35,8 +35,90 @@ export async function getManualOptions():Promise<ManualOptions>{
  if(!response.ok||result.success!==true||!data||!Array.isArray(data.products)||!data.delivery||!Number.isInteger(result.revision))throw new Error('手抄單設定目前無法讀取，請重新載入');
  return {...data,revision:result.revision as number,readOnly:result.read_only!==false};
 }
+const STORE_CATALOG_TTL_MS=5*60*1000;
+const STORE_CATALOG_RETRY_COOLDOWN_MS=60*1000;
+let storeCatalogCache:{text:string;lower:string;fetchedAt:number}|null=null;
+let storeCatalogInFlight:Promise<boolean>|null=null;
+let storeCatalogFailedUntil=0;
+function parseStoreCsvLine(line:string):string[]{
+ if(!line.includes('"'))return line.split(',');
+ const cells:string[]=[];let cell='',quoted=false;
+ for(let i=0;i<line.length;i+=1){
+  const ch=line[i];
+  if(ch==='"'&&quoted&&line[i+1]==='"'){cell+='"';i+=1;}
+  else if(ch==='"')quoted=!quoted;
+  else if(ch===','&&!quoted){cells.push(cell);cell='';}
+  else cell+=ch;
+ }
+ cells.push(cell);
+ return cells;
+}
+function filterLocalStoreCatalog(text:string,lower:string,rawQuery:string,limit=30):ManualStore[]{
+ const query=rawQuery.trim();
+ if(!query)return [];
+ const needle=query.toLowerCase(),results:ManualStore[]=[],len=lower.length;
+ let offset=0;
+ while(offset<len){
+  const hit=lower.indexOf(needle,offset);
+  if(hit===-1)break;
+  const ls=text.lastIndexOf('\n',hit),start=ls===-1?0:ls+1;
+  const le=text.indexOf('\n',hit),end=le===-1?len:le;
+  offset=end+1;
+  const line=text.slice(start,end>start&&text.charCodeAt(end-1)===13?end-1:end);
+  if(!line)continue;
+  const row=parseStoreCsvLine(line);
+  if(row.length!==6)continue;
+  const code=row[2]?.trim()||'',name=row[4]?.trim()||'',address=row[5]?.trim()||'';
+  if(!/^\d{6}$/.test(code))continue;
+  if(!code.toLowerCase().includes(needle)&&!name.toLowerCase().includes(needle)&&!address.toLowerCase().includes(needle))continue;
+  results.push({id:code,name,address});
+  if(results.length>=limit)break;
+ }
+ return results;
+}
+export function resetManualStoreCatalogCache():void{
+ storeCatalogCache=null;storeCatalogInFlight=null;storeCatalogFailedUntil=0;
+}
+export function searchManualStoresLocal(query:string,limit=30):ManualStore[]|null{
+ if(!storeCatalogCache||Date.now()-storeCatalogCache.fetchedAt>=STORE_CATALOG_TTL_MS)return null;
+ return filterLocalStoreCatalog(storeCatalogCache.text,storeCatalogCache.lower,query,limit);
+}
+export async function preloadManualStoreCatalog():Promise<boolean>{
+ const now=Date.now();
+ if(storeCatalogCache&&now-storeCatalogCache.fetchedAt<STORE_CATALOG_TTL_MS)return true;
+ if(now<storeCatalogFailedUntil)return false;
+ if(storeCatalogInFlight)return storeCatalogInFlight;
+ storeCatalogInFlight=(async()=>{
+  try{
+   const response=await adminFetch('/stores/catalog');
+   if(!response.ok){storeCatalogFailedUntil=Date.now()+STORE_CATALOG_RETRY_COOLDOWN_MS;return false;}
+   const raw=await response.text();
+   const text=raw.charCodeAt(0)===0xfeff?raw.slice(1):raw;
+   if(!text.trim()){storeCatalogFailedUntil=Date.now()+STORE_CATALOG_RETRY_COOLDOWN_MS;return false;}
+   storeCatalogCache={text,lower:text.toLowerCase(),fetchedAt:Date.now()};
+   storeCatalogFailedUntil=0;
+   return true;
+  }catch{
+   storeCatalogFailedUntil=Date.now()+STORE_CATALOG_RETRY_COOLDOWN_MS;
+   return false;
+  }finally{
+   storeCatalogInFlight=null;
+  }
+ })();
+ return storeCatalogInFlight;
+}
 export async function searchManualStores(query:string,signal?:AbortSignal):Promise<ManualStore[]>{
- const response=await adminFetch(`/manual-orders/stores?query=${encodeURIComponent(query.trim())}`,{signal}),result=await json(response);
+ const trimmed=query.trim();
+ if(!trimmed)return [];
+ const localHit=searchManualStoresLocal(trimmed);
+ if(localHit!==null)return localHit;
+ if(storeCatalogInFlight){
+  await storeCatalogInFlight;
+  if(signal?.aborted)throw new DOMException('Aborted','AbortError');
+  const afterPreload=searchManualStoresLocal(trimmed);
+  if(afterPreload!==null)return afterPreload;
+ }
+ const response=await adminFetch(`/manual-orders/stores?query=${encodeURIComponent(trimmed)}`,{signal}),result=await json(response);
  if(!response.ok||result.success!==true||!Array.isArray(result.data))throw new Error('門市搜尋暫時無法完成，請稍後再試');
  return result.data as ManualStore[];
 }

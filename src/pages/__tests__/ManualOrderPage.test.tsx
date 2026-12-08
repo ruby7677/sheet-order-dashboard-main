@@ -1,11 +1,11 @@
 import {beforeEach,afterEach,describe,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import ManualOrderPage from '../ManualOrderPage';
-const mock=vi.hoisted(()=>({get:vi.fn(),submit:vi.fn(),retry:vi.fn(),recover:vi.fn(),pending:vi.fn(),begin:vi.fn(),search:vi.fn()}));
+const mock=vi.hoisted(()=>({get:vi.fn(),submit:vi.fn(),retry:vi.fn(),recover:vi.fn(),pending:vi.fn(),begin:vi.fn(),search:vi.fn(),preload:vi.fn(),searchLocal:vi.fn()}));
 vi.mock('@/components/AuthProvider',()=>({useAuth:()=>({user:{email:'ruby7677@gmail.com'}})}));
-vi.mock('@/services/manualOrderService',()=>({getManualOptions:mock.get,submitManualOrder:mock.submit,retryManualOrder:mock.retry,recoverManualDraft:mock.recover,hasManualPending:mock.pending,beginAnotherManualOrder:mock.begin,searchManualStores:mock.search}));
+vi.mock('@/services/manualOrderService',()=>({getManualOptions:mock.get,submitManualOrder:mock.submit,retryManualOrder:mock.retry,recoverManualDraft:mock.recover,hasManualPending:mock.pending,beginAnotherManualOrder:mock.begin,searchManualStores:mock.search,preloadManualStoreCatalog:mock.preload,searchManualStoresLocal:mock.searchLocal}));
 const today=new Date(Date.now()+8*3600000).toISOString().slice(0,10),options={products:[{id:'fixture',name:'合成商品',price:100,unit:'條',stock_quantity:20,stock_status:'available',is_active:true}],revision:1,readOnly:false,delivery:{delivery_period:{start_date:today,end_date:today},delivery_rules:{home_delivery:{advance_days:0,exclude_sunday:false},store_pickup:{advance_days:0,exclude_sunday:false}}}};
-beforeEach(()=>{vi.clearAllMocks();mock.get.mockResolvedValue(options);mock.pending.mockReturnValue(false);mock.recover.mockResolvedValue(null);mock.submit.mockResolvedValue({success:true,order_id:'12345678-1234-4123-8123-123456789abc',sms_sent:false});});afterEach(cleanup);
+beforeEach(()=>{vi.clearAllMocks();mock.get.mockResolvedValue(options);mock.pending.mockReturnValue(false);mock.recover.mockResolvedValue(null);mock.preload.mockResolvedValue(true);mock.searchLocal.mockReturnValue(null);mock.submit.mockResolvedValue({success:true,order_id:'12345678-1234-4123-8123-123456789abc',sms_sent:false});});afterEach(cleanup);
 async function fill(){await screen.findByLabelText('合成商品數量');fireEvent.change(screen.getByLabelText('合成商品數量'),{target:{value:'2'}});fireEvent.change(screen.getByLabelText('客戶姓名'),{target:{value:'Synthetic'}});fireEvent.change(screen.getByLabelText('電話'),{target:{value:'0900000000'}});fireEvent.change(screen.getByLabelText('配送方式'),{target:{value:'來店自取'}});fireEvent.change(screen.getByLabelText('到貨／取貨日期'),{target:{value:today}});fireEvent.change(screen.getByLabelText('付款方式與收款狀態'),{target:{value:'bank-unpaid'}});}
 describe('manual form',()=>{
  it('creates self pickup without shipping or SMS and supports a clear next-order action',async()=>{
@@ -20,5 +20,14 @@ describe('manual form',()=>{
  it('locks restored pending data and uses the original retry without a new price quote',async()=>{
   mock.pending.mockReturnValue(true);mock.recover.mockResolvedValue({order:{requestId:'12345678-1234-4123-8123-123456789abc',catalogRevision:1,customerName:'Synthetic',phone:'0900000000',deliveryMethod:'來店自取',district:'',area:'',address:'雲林縣西螺鎮中山路302-3號（戶政事務所跟西光幼稚園中間）',storeName:'',storeAddress:'',storeId:'',preferredDate:today,preferredTime:'不指定',contactMethod:'電話',socialAccount:'',paymentMethod:'銀行轉帳',paymentStatus:'未收費',notes:'',products:{fixture:1},totalAmount:100,shipping:0},send_sms:false});mock.get.mockResolvedValue({...options,products:[{...options.products[0],price:999}]});mock.retry.mockResolvedValue({success:true,order_id:'12345678-1234-4123-8123-123456789abc'});
   render(<ManualOrderPage/>);await waitFor(()=>expect(screen.getByLabelText('客戶姓名')).toHaveValue('Synthetic'));expect(screen.getByLabelText('客戶姓名')).toBeDisabled();fireEvent.click(screen.getByRole('button',{name:'核對原手抄單'}));await screen.findByText('手抄單已建立');expect(mock.retry).toHaveBeenCalledTimes(1);expect(mock.submit).not.toHaveBeenCalled();
+ });
+ it('preloads 7-11 store catalog on method selection and filters locally on input',async()=>{
+  mock.searchLocal.mockReturnValue([{id:'294647',name:'安成',address:'新北市新店區安成街35號29號'}]);
+  render(<ManualOrderPage/>);await screen.findByLabelText('合成商品數量');
+  fireEvent.change(screen.getByLabelText('配送方式'),{target:{value:'7-11門市'}});
+  await waitFor(()=>expect(mock.preload).toHaveBeenCalledTimes(1));
+  fireEvent.change(screen.getByLabelText('搜尋門市名稱、地址或六碼店號'),{target:{value:'294647'}});
+  expect(screen.getByRole('button',{name:/安成 · 294647/})).toBeTruthy();
+  expect(mock.search).not.toHaveBeenCalled();
  });
 });

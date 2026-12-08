@@ -49,4 +49,29 @@ describe('manual order transport',()=>{
   const service=await import('../manualOrderService');sessionStorage.setItem('lopokao-manual-request:'+email,'[]');await expect(service.submitManualOrder(email,order,false)).rejects.toThrow('識別');expect(request).not.toHaveBeenCalled();
   sessionStorage.clear();await expect(service.submitManualOrder(email,{...order,products:{fixture:1.5}},false)).rejects.toThrow('商品數量');expect(sessionStorage.length).toBe(0);expect(request).not.toHaveBeenCalled();
  });
+ it('preloads /stores/catalog once and serves subsequent store searches locally with zero network calls',async()=>{
+  const service=await import('../manualOrderService');
+  const csv=[
+   '新北市,新店區,294647,安成街,安成,新北市新店區安成街35號29號',
+   '台北市,中山區,238681,民生東路,林北,台北市中山區民生東路一段46號',
+   '桃園市,平鎮區,290922,大興街,"赫利,一店",桃園市平鎮區大興街28號'
+  ].join('\n');
+  request.mockResolvedValueOnce(new Response(csv,{status:200,headers:{'Content-Type':'text/csv; charset=utf-8'}}));
+  expect(await service.preloadManualStoreCatalog()).toBe(true);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith('/stores/catalog');
+  expect(service.searchManualStoresLocal('294647')).toEqual([{id:'294647',name:'安成',address:'新北市新店區安成街35號29號'}]);
+  expect(await service.searchManualStores('民生')).toEqual([{id:'238681',name:'林北',address:'台北市中山區民生東路一段46號'}]);
+  expect(await service.searchManualStores('赫利')).toEqual([{id:'290922',name:'赫利,一店',address:'桃園市平鎮區大興街28號'}]);
+  expect(request).toHaveBeenCalledTimes(1);
+ });
+ it('falls back to /manual-orders/stores when /stores/catalog preload fails',async()=>{
+  const service=await import('../manualOrderService');
+  request.mockResolvedValueOnce(new Response('unavailable',{status:503}));
+  expect(await service.preloadManualStoreCatalog()).toBe(false);
+  expect(service.searchManualStoresLocal('294647')).toBeNull();
+  request.mockResolvedValueOnce(Response.json({success:true,data:[{id:'294647',name:'安成',address:'新北市新店區安成街35號29號'}]}));
+  expect(await service.searchManualStores('294647')).toEqual([{id:'294647',name:'安成',address:'新北市新店區安成街35號29號'}]);
+  expect(request).toHaveBeenCalledTimes(2);
+ });
 });
