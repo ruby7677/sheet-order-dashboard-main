@@ -44,7 +44,8 @@ jobs:
             .pages-release.json
 
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # 推送 main 由 Cloudflare Pages 原生 Git 整合自動部署；僅手動觸發 workflow_dispatch 時執行 guarded deploy（須設定 CLOUDFLARE_API_TOKEN）
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: verify
     runs-on: ubuntu-latest
     environment: production
