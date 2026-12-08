@@ -1,7 +1,7 @@
 import {catalogVersionDiagnostic,checkoutGateway,checkoutMutationSchema,CheckoutGatewayError,storeSyncApplySchema,storeSyncPreviewSchema}from './services/CheckoutGateway';
 import {fetchCvsStoresFromEmap}from './services/CvsStoresFetch';
 import {listSharedCvsStores,saveSharedCvsStores,SHARED_CVS_MAX_BYTES}from './services/SharedStores';
-import {getLatestSharedCatalog,resetEdgeStoreCatalogCache,searchSharedStoresAtEdge}from './services/StoreCatalogEdge';
+import {getLatestSharedCatalog,resetEdgeStoreCatalogCache,searchSharedStoresAtEdgeDetailed}from './services/StoreCatalogEdge';
 import type {CheckoutServiceBinding} from './services/CheckoutGateway';
 import {z}from 'zod';
 import {manualOrderInputSchema,manualGatewayResultSchema} from './services/ManualOrderContract';
@@ -103,7 +103,7 @@ app.post('/api/stores/shared', bodyLimit({ maxSize: SHARED_CVS_MAX_BYTES, onErro
   try {
     const saved = await saveSharedCvsStores(bucket, bytes, c.req.header('X-Store-Fetched-At'));
     if (!saved.ok) return c.json({ success: false, message: saved.error }, saved.status);
-    resetEdgeStoreCatalogCache();
+    resetEdgeStoreCatalogCache(p => { try { c.executionCtx.waitUntil(p); } catch { /* test env */ } });
     return c.json({ success: true, version: saved.version, count: saved.count, sha256: saved.sha256, fetched_at: saved.fetched_at });
   } catch {
     console.error('shared_stores_save_failed');
@@ -132,12 +132,12 @@ app.post('/api/manual-orders',async c=>{
  try{const result=manualGatewayResultSchema.parse(await checkoutGateway((c.env as Env&{CATALOG_API?:CheckoutServiceBinding}).CATALOG_API,c.req.header('Cf-Access-Jwt-Assertion')||'',{action:'create_manual',...parsed.data},c.get('admin').email));if(result.result.success&&c.env.CACHE_KV)await c.env.CACHE_KV.delete(CacheService.generateKey('admin_dashboard_v2')).catch(()=>console.error('manual_dashboard_cache_clear_failed'));return c.json(result.result,result.status);}
  catch(error){const failure=checkoutGatewayFailure('reconcile',error);return c.json({success:false,message:'入單結果尚待確認，請保留此頁並核對原單',safe_to_restart:false,code:failure.code},failure.status);}
 });
-app.get('/api/manual-orders/stores',async c=>{const query=c.req.query('query')||'';if(!query.trim()||query.length>100)return c.json({success:false,message:'請輸入門市名稱、地址或店號'},400);const sharedBucket=(c.env as Env&{SHARED_CVS_STORES?:R2Bucket}).SHARED_CVS_STORES;if(sharedBucket){try{const edgeData=await searchSharedStoresAtEdge(sharedBucket,query);if(edgeData!==null)return c.json({success:true,data:edgeData});}catch{/* 共享區暫不可用時自動降級到既有 XAMPP 查詢 */}}try{const data=await checkoutGateway((c.env as Env&{CATALOG_API?:CheckoutServiceBinding}).CATALOG_API,c.req.header('Cf-Access-Jwt-Assertion')||'',{action:'store_search',query});if(!Array.isArray(data))throw new Error('INVALID_STORES');return c.json({success:true,data});}catch{return c.json({success:false,message:'門市搜尋暫時無法完成，請稍後再試'},503);}});
+app.get('/api/manual-orders/stores',async c=>{const query=c.req.query('query')||'';if(!query.trim()||query.length>100)return c.json({success:false,message:'請輸入門市名稱、地址或店號'},400);const sharedBucket=(c.env as Env&{SHARED_CVS_STORES?:R2Bucket}).SHARED_CVS_STORES;const waitUntil=(p:Promise<unknown>)=>{try{c.executionCtx.waitUntil(p);}catch{/* test env */}};if(sharedBucket){try{const edge=await searchSharedStoresAtEdgeDetailed(sharedBucket,query,{waitUntil});if(edge!==null){c.header('X-Store-Search-Source',`edge-${edge.source}`);c.header('Server-Timing',`load;dur=${edge.loadMs};desc="${edge.source}", search;dur=${edge.searchMs}`);return c.json({success:true,data:edge.data});}}catch{/* 共享區暫不可用時自動降級到既有 XAMPP 查詢 */}}try{const t0=Date.now();const data=await checkoutGateway((c.env as Env&{CATALOG_API?:CheckoutServiceBinding}).CATALOG_API,c.req.header('Cf-Access-Jwt-Assertion')||'',{action:'store_search',query});if(!Array.isArray(data))throw new Error('INVALID_STORES');c.header('X-Store-Search-Source','xampp-fallback');c.header('Server-Timing',`fallback;dur=${Date.now()-t0}`);return c.json({success:true,data});}catch{return c.json({success:false,message:'門市搜尋暫時無法完成，請稍後再試'},503);}});
 app.get('/api/stores/catalog', async c => {
   const bucket = (c.env as Env & { SHARED_CVS_STORES?: R2Bucket }).SHARED_CVS_STORES;
   if (!bucket) return c.json({ success: false, message: '共享門市儲存空間（R2）尚未設定' }, 503);
   try {
-    const latest = await getLatestSharedCatalog(bucket);
+    const latest = await getLatestSharedCatalog(bucket, p => { try { c.executionCtx.waitUntil(p); } catch { /* test env */ } });
     if (!latest) return c.json({ success: false, message: '尚無可用共享門市資料' }, 404);
     const etag = `"${latest.sha256 || latest.version}"`;
     if (c.req.header('If-None-Match') === etag) return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': 'private, max-age=300' } });
