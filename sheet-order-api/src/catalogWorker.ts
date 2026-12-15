@@ -10,6 +10,7 @@ import type {AdminIdentity} from './security/access';
 import {checkoutReconciliation} from './services/CheckoutReconciliation';
 import {checkoutRequestSchema} from './services/CheckoutGateway';
 import {getSharedCvsStoreObject, SHARED_CVS_VERSION_PATTERN} from './services/SharedStores';
+import {findLatestSharedVersion} from './services/StoreCatalogEdge';
 const app=new Hono<{Bindings:Env}>();
 app.use('*',bodyLimit({maxSize:32768,onError:c=>c.json({success:false,message:'請求過大'},413)}));
 app.use('*',async(c,next)=>{c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');await next();});
@@ -48,6 +49,13 @@ app.post('/service/reservations/status',async c=>{const v=z.object({ids:z.array(
 app.post('/service/reserve',async c=>c.json({success:true,data:await new CatalogService(c.env.CATALOG_DB!).reserve(await c.req.json())}));
 app.post('/service/transition',async c=>{const v=await c.req.json<{id:string;fingerprint:string;state:string}>();if(!['submitting','confirmed'].includes(v.state))throw new CatalogError(400,'狀態格式錯誤');await new CatalogService(c.env.CATALOG_DB!).transition(v.id,v.fingerprint,v.state as 'submitting'|'confirmed');return c.json({success:true});});
 app.post('/service/release',async c=>{const v=await c.req.json<{id:string;fingerprint:string}>();await new CatalogService(c.env.CATALOG_DB!).release(v.id,v.fingerprint);return c.json({success:true});});
+app.get('/service/shared-stores/latest',async c=>{
+ const bucket=(c.env as Env&{SHARED_CVS_STORES?:R2Bucket}).SHARED_CVS_STORES;
+ if(!bucket)return c.json({success:false,message:'共享門市儲存空間（R2）尚未設定'},503);
+ const latest=await findLatestSharedVersion(bucket);
+ if(!latest)return c.json({success:false,message:'尚無共享門市版本'},404);
+ return c.json({success:true,data:{version:latest.version,sha256:latest.sha256}});
+});
 app.get('/service/shared-stores/:version',async c=>{
  const version=c.req.param('version');
  if(!SHARED_CVS_VERSION_PATTERN.test(version))return c.json({success:false,message:'版本代號不正確'},400);

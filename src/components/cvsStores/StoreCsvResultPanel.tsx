@@ -15,7 +15,6 @@ export interface ValidationState {
 
 interface StoreCsvResultPanelProps {
   validation: ValidationState;
-  hasFailures: boolean;
   isBusy: boolean;
   isSaving: boolean;
   canSave: boolean;
@@ -25,7 +24,6 @@ interface StoreCsvResultPanelProps {
 
 export const StoreCsvResultPanel: React.FC<StoreCsvResultPanelProps> = ({
   validation,
-  hasFailures,
   isBusy,
   isSaving,
   canSave,
@@ -50,7 +48,7 @@ export const StoreCsvResultPanel: React.FC<StoreCsvResultPanelProps> = ({
             `（共享區標準化後 ${validation.prepared.rows.toLocaleString()} 筆）`}
         </p>
       </div>
-      {validation.prepared.ok && !hasFailures ? (
+      {validation.prepared.ok ? (
         <Badge className="bg-green-600 text-white hover:bg-green-600">
           <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
           格式檢查通過

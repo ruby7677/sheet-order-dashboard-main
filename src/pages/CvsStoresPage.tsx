@@ -17,7 +17,7 @@ import {
   type SharedStoreVersion,
   type StoreSyncStatus,
 } from '@/services/cvsStoresService';
-import { StoreFetchUploadSection } from '@/components/cvsStores/StoreFetchUploadSection';
+import { StoreUploadSection } from '@/components/cvsStores/StoreUploadSection';
 import { SharedVersionsSection } from '@/components/cvsStores/SharedVersionsSection';
 
 const formatBytes = (bytes: unknown): string => {
@@ -30,6 +30,9 @@ const formatBytes = (bytes: unknown): string => {
 
 const formatRowCount = (rows: unknown): string =>
   typeof rows === 'number' && Number.isFinite(rows) ? `${rows.toLocaleString()} 筆` : '—';
+
+// 其他 code（SHRINK_BLOCKED、MISSING_CITIES、LATEST_UNAVAILABLE…）都視為自動套用被擋或失敗
+const AUTO_OK_CODES = ['APPLIED', 'UP_TO_DATE'];
 
 const CvsStoresPage: React.FC = () => {
   const [syncStatus, setSyncStatus] = useState<StoreSyncStatus | null>(null);
@@ -84,7 +87,7 @@ const CvsStoresPage: React.FC = () => {
               7-11 門市
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              檢視本站使用中的 7-11 門市資料，並從官方網站抓取或上傳 CSV 存到共享區後套用更新。
+              檢視本站使用中的 7-11 門市資料；共享區每週由潮吉站自動更新，本站每天自動套用，必要時可手動上傳 CSV 或套用指定版本。
             </p>
           </div>
           <Button
@@ -182,6 +185,24 @@ const CvsStoresPage: React.FC = () => {
                   </Alert>
                 )}
 
+              {syncStatus?.auto_result && (
+                <p className="text-sm text-muted-foreground">
+                  最近自動檢查：{formatStoreDateTime(syncStatus.auto_result.checked_at_utc)}
+                </p>
+              )}
+
+              {syncStatus?.auto_result && !AUTO_OK_CODES.includes(syncStatus.auto_result.code) && (
+                <Alert
+                  role="alert"
+                  className="border-amber-400 bg-amber-50 text-amber-950 [&>svg]:text-amber-700"
+                >
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertDescription>
+                    自動套用未完成：{syncStatus.auto_result.message || syncStatus.auto_result.code}
+                  </AlertDescription>
+                </Alert>
+              )}
+
               {syncStatus && (
                 <div className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
                   <div className="rounded-lg border p-3">
@@ -216,8 +237,8 @@ const CvsStoresPage: React.FC = () => {
             </CardContent>
           </Card>
 
-          {/* 2. 抓取／手動上傳區 */}
-          <StoreFetchUploadSection onSaved={loadSharedVersions} />
+          {/* 2. 手動上傳備援區 */}
+          <StoreUploadSection onSaved={loadSharedVersions} />
 
           {/* 3. 共享版本清單與套用 */}
           <SharedVersionsSection

@@ -59,7 +59,7 @@ function parseSimpleCsvLine(line: string): string[] {
   return cells;
 }
 
-async function findLatestSharedVersion(bucket: R2Bucket): Promise<{ version: string; sha256: string } | null> {
+export async function findLatestSharedVersion(bucket: R2Bucket): Promise<{ version: string; sha256: string } | null> {
   // 僅列出頂層 `20*.csv`（約 2 筆），避免掃描整個 bucket 的 blobs/ 與 pkg/ 共享包物件
   const listing = await bucket.list({ prefix: "2", delimiter: "/", include: ["customMetadata"] });
   let latest: { version: string; sha256: string } | null = null;

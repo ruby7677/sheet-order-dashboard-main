@@ -61,3 +61,13 @@ export function prepareSharedCsv(csvText, plan, { minRows = SHARED_MIN_ROWS, max
   }
   return { ok: true, csv: toCsv(cleanRows), rows: cleanRows.length, blockers: [] };
 }
+
+/** 讓管理員下載 CSV（存檔或之後再上傳） */
+export function downloadCsv(csv, fileName) {
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = Object.assign(document.createElement("a"), { href: url, download: fileName });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

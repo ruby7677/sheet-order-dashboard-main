@@ -249,7 +249,7 @@ export const SharedVersionsSection: React.FC<SharedVersionsSectionProps> = ({
             role="status"
             className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground"
           >
-            {loading ? '正在讀取共享版本…' : '目前共享區尚無門市版本，請先於上方抓取或上傳 CSV。'}
+            {loading ? '正在讀取共享版本…' : '目前共享區尚無門市版本；潮吉站每週日會自動寫入，也可於上方手動上傳 CSV 補救。'}
           </div>
         ) : (
           <div className="space-y-3">

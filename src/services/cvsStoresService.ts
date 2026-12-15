@@ -1,12 +1,9 @@
 import { adminFetch } from '@/services/adminApi';
-import {
-  buildFetchedCsv as rawBuildFetchedCsv,
-  downloadCsv as rawDownloadCsv,
-  fetchOfficialStores as rawFetchOfficialStores,
-  keepScreenOn as rawKeepScreenOn,
-} from '@/lib/cvsStores/cvs-stores-fetch.js';
 import { planStoreUpload as rawPlanStoreUpload } from '@/lib/cvsStores/cvs-stores-data.js';
-import { prepareSharedCsv as rawPrepareSharedCsv } from '@/lib/cvsStores/cvs-stores-shared.js';
+import {
+  downloadCsv as rawDownloadCsv,
+  prepareSharedCsv as rawPrepareSharedCsv,
+} from '@/lib/cvsStores/cvs-stores-shared.js';
 
 export class StoresApiError extends Error {
   public readonly status: number;
@@ -18,47 +15,6 @@ export class StoresApiError extends Error {
     this.status = status;
     this.code = code;
   }
-}
-
-export class FetchAbortedError extends StoresApiError {
-  constructor() {
-    // cvs-stores-fetch.js 僅在 status 401 或 403 時立即中止整趟抓取且不重試
-    super('已中止抓取門市', 403, 'FETCH_ABORTED');
-    this.name = 'FetchAbortedError';
-  }
-}
-
-export interface StoreFetchRequestBody {
-  city: string;
-  offset: number;
-  limit?: number;
-}
-
-export interface StoreFetchResponse {
-  city: string;
-  towns_total: number;
-  next_offset: number | null;
-  rows: [string, string, string, string][];
-  failed: string[];
-}
-
-export interface StoreFetchProgress {
-  city: string;
-  cityIndex: number;
-  cityTotal: number;
-  townsDone: number;
-  townsTotal: number;
-}
-
-export interface StoreFetchFailure {
-  city: string;
-  town: string;
-  reason: string;
-}
-
-export interface FetchOfficialStoresResult {
-  byCity: Map<string, string[][]>;
-  failed: StoreFetchFailure[];
 }
 
 export interface SharedStoreVersion {
@@ -78,6 +34,14 @@ export interface SaveSharedStoreResult {
   fetched_at: string;
 }
 
+export interface StoreAutoSyncResult {
+  checked_at_utc: string;
+  version: string | null;
+  /** APPLIED、UP_TO_DATE 以外皆代表被擋或失敗（如 SHRINK_BLOCKED、LATEST_UNAVAILABLE） */
+  code: string;
+  message: string;
+}
+
 export interface StoreSyncStatus {
   ok: boolean;
   current_sha256: string | null;
@@ -90,6 +54,7 @@ export interface StoreSyncStatus {
   applied_at_utc: string | null;
   externally_modified: boolean;
   status_message: string;
+  auto_result?: StoreAutoSyncResult | null;
 }
 
 export interface StoreSyncPreviewPerCity {
@@ -162,34 +127,6 @@ async function readJsonSafe<T>(response: Response): Promise<T | null> {
   } catch {
     return null;
   }
-}
-
-export async function postStoresFetch(
-  body: StoreFetchRequestBody,
-  signal?: AbortSignal,
-): Promise<StoreFetchResponse> {
-  if (signal?.aborted) {
-    throw new FetchAbortedError();
-  }
-  const response = await adminFetch('/stores/fetch', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal,
-  });
-  if (response.type === 'opaqueredirect' || response.status === 0) {
-    throw new StoresApiError('登入狀態已失效，請重新登入', 401);
-  }
-  const payload = await readJsonSafe<ApiEnvelope<never> | StoreFetchResponse>(response);
-  if (!response.ok) {
-    const errPayload = payload as ApiEnvelope<never> | null;
-    const message = errPayload?.message || errPayload?.error || `抓取門市失敗（HTTP ${response.status}）`;
-    throw new StoresApiError(message, response.status, errPayload?.code);
-  }
-  if (!payload || typeof payload !== 'object' || !('city' in payload)) {
-    throw new StoresApiError('抓取門市回應格式不正確', 502);
-  }
-  return payload as StoreFetchResponse;
 }
 
 export async function fetchSharedStoreVersions(): Promise<SharedStoreVersion[]> {
@@ -275,47 +212,6 @@ export async function applyStoreSync(
     );
   }
   return payload.data;
-}
-
-export function fetchOfficialStores(
-  options: {
-    cities?: string[];
-    onProgress?: (progress: StoreFetchProgress) => void;
-    signal?: AbortSignal;
-  } = {},
-): Promise<FetchOfficialStoresResult> {
-  const { signal, ...rest } = options;
-  const request = async (body: StoreFetchRequestBody): Promise<StoreFetchResponse> => {
-    if (signal?.aborted) {
-      throw new FetchAbortedError();
-    }
-    try {
-      const result = await postStoresFetch(body, signal);
-      if (signal?.aborted) {
-        throw new FetchAbortedError();
-      }
-      return result;
-    } catch (error) {
-      if (signal?.aborted) {
-        throw new FetchAbortedError();
-      }
-      throw error;
-    }
-  };
-  return rawFetchOfficialStores(request, {
-    concurrency: 3,
-    interval: 0,
-    limit: 6,
-    ...rest,
-  }) as Promise<FetchOfficialStoresResult>;
-}
-
-export function buildFetchedCsv(byCity: Map<string, string[][]>): { rows: string[][]; csv: string } {
-  return rawBuildFetchedCsv(byCity) as { rows: string[][]; csv: string };
-}
-
-export function keepScreenOn(): Promise<() => void> {
-  return rawKeepScreenOn() as Promise<() => void>;
 }
 
 export function downloadCsv(csv: string, fileName: string): void {

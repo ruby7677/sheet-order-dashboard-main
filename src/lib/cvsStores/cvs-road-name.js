@@ -1,6 +1,6 @@
 // 7-11 門市原始資料 → 上傳用的 6 欄 CSV（縣市,鄉鎮區,店號,路名,店名,地址）。
 // 規則逐行移植自 scripts/fetch_711_stores.py 的 road_name／to_final_rows／write_csv（兩邊要一起改）；
-// tests/frontend/cvs-road-name.test.mjs 沿用 Python 的測試案例。後台抓取（cvs-stores-fetch.js）與測試共用，純函式。
+// tests/frontend/cvs-road-name.test.mjs 沿用 Python 的測試案例。後台上傳整理（cvs-stores-shared.js）與測試共用，純函式。
 
 const CITY_ORDER = Object.fromEntries(["台北市", "新北市", "桃園市", "台中市", "台南市", "高雄市", "基隆市", "新竹市", "新竹縣", "苗栗縣", "彰化縣",
   "南投縣", "雲林縣", "嘉義市", "嘉義縣", "屏東縣", "宜蘭縣", "花蓮縣", "台東縣", "澎湖縣", "金門縣", "連江縣"].map((city, index) => [city, index + 1]));

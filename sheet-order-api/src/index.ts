@@ -1,5 +1,4 @@
 import {catalogVersionDiagnostic,checkoutGateway,checkoutMutationSchema,CheckoutGatewayError,storeSyncApplySchema,storeSyncPreviewSchema}from './services/CheckoutGateway';
-import {fetchCvsStoresFromEmap}from './services/CvsStoresFetch';
 import {listSharedCvsStores,saveSharedCvsStores,SHARED_CVS_MAX_BYTES}from './services/SharedStores';
 import {getLatestSharedCatalog,resetEdgeStoreCatalogCache,searchSharedStoresAtEdgeDetailed}from './services/StoreCatalogEdge';
 import type {CheckoutServiceBinding} from './services/CheckoutGateway';
@@ -156,17 +155,6 @@ app.get('/api/stores/catalog', async c => {
   }
 });
 app.get('/api/manual-orders/status',async c=>{const id=z.string().uuid().safeParse(c.req.query('id'));if(!id.success)return c.json({success:false,message:'訂單識別不正確'},400);try{const data=await checkoutGateway((c.env as Env&{CATALOG_API?:CheckoutServiceBinding}).CATALOG_API,c.req.header('Cf-Access-Jwt-Assertion')||'',{action:'manual_status',order_id:id.data});return c.json({success:true,data});}catch{return c.json({success:false,message:'原單資料尚無法恢復，請保留原頁或到待辦核對'},409);}});
-app.post('/api/stores/fetch', async c => {
-  const body = await c.req.json<{ city?: unknown; offset?: unknown; limit?: unknown }>().catch(() => null);
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return c.json({ success: false, message: '請求格式錯誤', error: '請求格式錯誤' }, 400);
-  }
-  const result = await fetchCvsStoresFromEmap(body.city, body.offset, body.limit, new URL(c.req.url).origin);
-  if (result.status !== 200) {
-    return c.json({ success: false, message: result.body.error, error: result.body.error }, result.status);
-  }
-  return c.json(result.body, 200);
-});
 app.get('/api/stores/sync', async c => {
   try {
     const binding = (c.env as Env & { CATALOG_API?: CheckoutServiceBinding }).CATALOG_API;
