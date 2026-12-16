@@ -1,4 +1,6 @@
 import { adminFetch } from './adminApi';
+import { clearOrderCache } from './orderService';
+import { clearCustomerCache } from './customerService';
 import type { ManualOrderInput } from '../../sheet-order-api/src/services/ManualOrderContract';
 import { manualOrderInputSchema } from '../../sheet-order-api/src/services/ManualOrderContract';
 export type { ManualOrderInput };
@@ -147,7 +149,7 @@ async function sendActive():Promise<ManualReceipt>{
  const raw=await json(response);
  if(typeof raw.success!=='boolean')throw new Error('入單結果尚待確認，請核對原單');
  const result=raw as unknown as ManualReceipt;
- if(response.ok&&result.success===true&&result.order_id===pending.input.order.requestId){sessionStorage.removeItem(key(pending.email));active=null;completed={email:pending.email,fingerprint:pending.fingerprint,receipt:result};return result;}
+ if(response.ok&&result.success===true&&result.order_id===pending.input.order.requestId){sessionStorage.removeItem(key(pending.email));active=null;completed={email:pending.email,fingerprint:pending.fingerprint,receipt:result};clearOrderCache();clearCustomerCache();return result;}
  if(response.status===400&&result.success===false&&result.safe_to_restart===true){sessionStorage.removeItem(key(pending.email));active=null;}
  const message=typeof result.message==='string'&&!/[<>]/.test(result.message)?result.message:'入單結果尚待確認，請保留原單並核對';
  throw new Error(message);

@@ -1,11 +1,11 @@
-import React from 'react'
+import React, { useMemo } from 'react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import StatusBadge from './StatusBadge'
 import PaymentStatusBadge from './PaymentStatusBadge'
 import { Trash, AlertTriangle } from 'lucide-react'
 import { Order, OrderItem } from '@/types/order'
-import { isOrderDuplicate } from '@/services/orderService'
+import { buildDuplicatePhoneCounts, canonicalizePhone } from '@/services/orderService'
 import VirtualizedList from '@/components/VirtualizedList'
 
 export interface OrderListMobileProps {
@@ -50,6 +50,10 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
 	onDeleteOrder,
 	updateOrderInList,
 }) => {
+	const duplicateSourceOrders = duplicateSource ?? allOrders
+	const duplicatePhoneCounts = useMemo(() => buildDuplicatePhoneCounts(duplicateSourceOrders), [duplicateSourceOrders])
+	const selectedSet = useMemo(() => new Set(selected), [selected])
+
 	if (loading) {
 		return (
 			<div className="p-4 text-center" aria-label="載入中">
@@ -68,7 +72,7 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
 		)
 	}
 
-	const allCurrentPageSelected = allOrders.length > 0 && allOrders.every((order) => selected.includes(order.id))
+	const allCurrentPageSelected = allOrders.length > 0 && allOrders.every((order) => selectedSet.has(order.id))
 
 	return (
 		<div aria-label="訂單清單(行動版)" aria-busy={loading}>
@@ -96,7 +100,7 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
 							<div className="flex items-start justify-between gap-2 mb-2">
 								<div className="flex items-center gap-3 flex-1 min-w-0">
 									<label className="flex min-h-11 min-w-11 items-center justify-center" onClick={(e) => e.stopPropagation()}><Checkbox
-											checked={selected.includes(order.id)}
+											checked={selectedSet.has(order.id)}
 											onCheckedChange={(c) => onToggleSelect(order.id, !!c)}
 											aria-label={`選擇訂單 ${order.orderNumber}`}
 											className="h-4 w-4 flex-shrink-0"
@@ -114,7 +118,7 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
 											<div className="break-all text-sm text-slate-500 font-mono">
 												{order.customer.phone}
 											</div>
-											{isOrderDuplicate(order, duplicateSource ?? allOrders) && (
+											{(() => { const normalized = canonicalizePhone(order.customer.phone); return normalized !== null && (duplicatePhoneCounts.get(normalized) ?? 0) > 1; })() && (
 												<div title="重複電話號碼">
 													<AlertTriangle className="h-3 w-3 text-red-500 flex-shrink-0" />
 												</div>

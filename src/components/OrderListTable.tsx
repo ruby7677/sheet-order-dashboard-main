@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import StatusBadge from './StatusBadge';
 import PaymentStatusBadge from './PaymentStatusBadge';
-import { isOrderDuplicate } from '@/services/orderService';
+import { buildDuplicatePhoneCounts, canonicalizePhone } from '@/services/orderService';
 import { Order } from '@/types/order';
 import { Trash, AlertTriangle } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -31,6 +31,9 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
   onRowClick,
   onDeleteOrder,
 }) => {
+  const duplicatePhoneCounts = useMemo(() => buildDuplicatePhoneCounts(allOrders), [allOrders]);
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -38,7 +41,7 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
           <tr className="text-left text-slate-700">
             <th className="p-3 font-semibold w-12 md:w-16">
               <Checkbox
-                checked={orders.length > 0 && orders.every(order => selected.includes(order.id))}
+                checked={orders.length > 0 && orders.every(order => selectedSet.has(order.id))}
                 onCheckedChange={(checked) => onSelectAll(!!checked)}
                 aria-label="Select all orders"
                 className="border-slate-400"
@@ -88,7 +91,7 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
                   "transition-all duration-200 cursor-pointer group",
                   "hover:bg-gradient-to-r hover:from-blue-50/50 hover:to-indigo-50/50",
                   "hover:shadow-sm",
-                  selected.includes(order.id)
+                  selectedSet.has(order.id)
                     ? "bg-gradient-to-r from-blue-100/70 to-indigo-100/70 shadow-sm"
                     : index % 2 === 0 ? "bg-white" : "bg-slate-50/30"
                 )}
@@ -96,7 +99,7 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
               >
                 <td className="p-3 w-10" onClick={(e) => e.stopPropagation()}>
                   <Checkbox
-                    checked={selected.includes(order.id)}
+                    checked={selectedSet.has(order.id)}
                     onCheckedChange={(checked) => onSelectOrder(order.id, !!checked)}
                     aria-label={`選擇訂單 ${order.orderNumber}`}
                     className="border-slate-400 data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600"
@@ -112,7 +115,7 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
                     <div className="font-medium text-slate-900 break-words">{order.customer.name}</div>
                     <div className="flex items-center gap-1">
                       <div className="text-xs text-slate-500 break-words font-mono">{order.customer.phone}</div>
-                      {isOrderDuplicate(order, allOrders) && (
+                      {(() => { const normalized = canonicalizePhone(order.customer.phone); return normalized !== null && (duplicatePhoneCounts.get(normalized) ?? 0) > 1; })() && (
                         <div title="重複電話號碼">
                           <AlertTriangle className="h-3 w-3 text-red-500 flex-shrink-0" />
                         </div>

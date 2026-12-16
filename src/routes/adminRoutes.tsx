@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import AdminLoginPage from '../pages/AdminLoginPage';
-import AdminDashboardPage from '../pages/AdminDashboardPage';
 import { useAuth } from '../components/AuthProvider';
+
+const AdminLoginPage = lazy(() => import('../pages/AdminLoginPage'));
+const AdminDashboardPage = lazy(() => import('../pages/AdminDashboardPage'));
+const RouteFallback = <div className="min-h-screen flex items-center justify-center">載入中...</div>;
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -20,13 +22,19 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
 const AdminRoutes = [
   {
     path: '/admin',
-    element: <AdminLoginPage />,
+    element: (
+      <Suspense fallback={RouteFallback}>
+        <AdminLoginPage />
+      </Suspense>
+    ),
   },
   {
     path: '/admin/dashboard',
     element: (
       <ProtectedRoute>
-        <AdminDashboardPage />
+        <Suspense fallback={RouteFallback}>
+          <AdminDashboardPage />
+        </Suspense>
       </ProtectedRoute>
     ),
   },

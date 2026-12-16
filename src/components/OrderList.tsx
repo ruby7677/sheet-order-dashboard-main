@@ -136,6 +136,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
       }
     } catch (error) {
       if (seq !== loadSeq.current) {return;}
+      if (error instanceof Error && error.name === 'AbortError') {return;}
       const message = error instanceof Error ? error.message : '訂單資料目前無法讀取，請重新載入。';
       setLoadError(message);
       toast({
@@ -157,11 +158,13 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
     setOrders(allOrders.slice(startIndex, endIndex));
   };
 
+  const reloadOrdersRef = useRef(reloadOrders);
+  reloadOrdersRef.current = reloadOrders;
   // 過濾條件變動時重新載入訂單並回到第 1 頁
   useEffect(() => {
     reloadOrders(false, true);
   }, [filters]);
-  useEffect(()=>{const reload=()=>{void reloadOrders(true)};window.addEventListener('orders:reload',reload);return()=>window.removeEventListener('orders:reload',reload);},[filters,currentPage,selected]);
+  useEffect(()=>{const reload=()=>{void reloadOrdersRef.current(true);};window.addEventListener('orders:reload',reload);return()=>window.removeEventListener('orders:reload',reload);},[]);
 
 
   // 單筆選取/取消

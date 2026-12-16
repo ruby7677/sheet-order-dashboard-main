@@ -1,3 +1,4 @@
+import { adminFetch } from './adminApi';
 import type {OrderItem}from '@/types/order';
 export interface MutationReceipt {success:boolean;id:string;revision:string;items?:OrderItem[];total?:number;warning?:string;message?:string;reused?:boolean;}
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -15,7 +16,7 @@ export async function mutateOrder(id:string,revision:string|undefined,intent:Rec
  if(!saved){saved={operation_id:crypto.randomUUID(),expected_revision:revision,fingerprint};sessionStorage.setItem(key,JSON.stringify(saved));}
  const kind=String(intent.kind),path=kind==='delete'?(options.deferRenumber?'/api/orders?defer_renumber=1':'/api/orders'):`/api/orders/${kind}`;
  const {kind:ignored,...fields}=intent;
- const res=await fetch(path,{method:kind==='delete'?'DELETE':kind==='pricing'?'POST':'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,...fields,expected_revision:saved.expected_revision,operation_id:saved.operation_id})});
+ const res=await adminFetch(path,{method:kind==='delete'?'DELETE':kind==='pricing'?'POST':'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,...fields,expected_revision:saved.expected_revision,operation_id:saved.operation_id})});
  if(!(res.headers.get('content-type')||'').includes('application/json'))throw new Error('管理登入或操作结果尚待確認，請重新登入後核對');
  const data=await res.json();
  if(!res.ok||!data.success){

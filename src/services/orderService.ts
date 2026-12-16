@@ -1,3 +1,4 @@
+import { adminFetch } from './adminApi';
 import {mutateOrder,OrderMutationError,RATE_LIMIT_CODES,type MutationReceipt} from './orderMutations';
 import { quoteCsvText } from '@/utils/csvSecurity';
 import { parseCalendarDateKey } from '@/utils/deliveryPeriod';
@@ -13,7 +14,7 @@ import type {
 // All environments use the same protected /api routes; Vite proxies these locally.
 const apiCall = (endpoint: string, options: RequestInit = {}): Promise<Response> => {
   if (!endpoint.startsWith('/api/') || endpoint.includes('://')) throw new Error('無效的管理 API 路徑');
-  return fetch(endpoint, {...options, credentials: 'same-origin', cache: 'no-store'});
+  return adminFetch(endpoint, options);
 };
 
 /** Canonicalizes only supported full phone formats; invalid values never match. */
@@ -46,6 +47,8 @@ interface OrderCache {
 }
 
 let orderCache: OrderCache | null = null;
+let orderCacheGeneration = 0;
+let inFlightOrderSnapshot: { generation: number; promise: Promise<Order[]> } | null = null;
 const CACHE_DURATION = 15000; // 快取有效期 15 秒，降低以提高即時性
 const ORDERS_PAGE_SIZE = 500;
 const MAX_ORDER_RECORDS = 20_000;
@@ -169,30 +172,30 @@ export const fetchOrders = async (filters?: {
   };
   paymentStatus?: string;
 }, options?: { forceRefresh?: boolean }): Promise<Order[]> => {
-  // 檢查是否有快取且未過期
+  // 檢查是否有快取且未過期；任何篩選條件皆應優先複用有效快取並在記憶體過濾
   const now = Date.now();
-
-  // 如果沒有進行搜尋或篩選，且有快取且未過期，直接使用快取資料
-  if (
-    orderCache && !options?.forceRefresh &&
-    (now - orderCache.timestamp < CACHE_DURATION) &&
-    (!filters || (!filters.status && !filters.deliveryMethod && !filters.search && !filters.date && !filters.paymentStatus))
-  ) {
-    console.log('使用快取的訂單資料');
-
-    // 有過濾條件時，在前端篩選快取中的資料
-    if (filters) {
-      return filterOrdersInMemory(orderCache.data, filters);
-    }
-
-    return orderCache.data;
+  if (orderCache && !options?.forceRefresh && (now - orderCache.timestamp < CACHE_DURATION)) {
+    return filters ? filterOrdersInMemory(orderCache.data, filters) : orderCache.data;
   }
 
-  const rows = await fetchCompleteOrderSnapshot();
+  if (options?.forceRefresh) {
+    orderCacheGeneration += 1;
+    orderCache = null;
+    inFlightOrderSnapshot = null;
+  }
 
-  // Sheets：將資料轉換成前端 Order 型別
-  let orders: Order[] = rows.map((row: SheetRowData, idx: number) => {
-    const createdAt = String(row.createdAt || row.訂單時間 || row[0] || new Date().toISOString().split('T')[0]);
+  // 同世代內共用正在進行的快照請求，避免首屏父子元件並發重複撈取
+  let snapshotPromise: Promise<Order[]>;
+  if (!options?.forceRefresh && inFlightOrderSnapshot && inFlightOrderSnapshot.generation === orderCacheGeneration) {
+    snapshotPromise = inFlightOrderSnapshot.promise;
+  } else {
+    const requestGeneration = orderCacheGeneration;
+    const nextPromise = (async (): Promise<Order[]> => {
+      const rows = await fetchCompleteOrderSnapshot();
+
+      // Sheets：將資料轉換成前端 Order 型別
+      const mapped: Order[] = rows.map((row: SheetRowData, idx: number) => {
+        const createdAt = String(row.createdAt || row.訂單時間 || row[0] || new Date().toISOString().split('T')[0]);
     const id = String(row.id || `generated_id_${idx}`); // 提供預設ID以防萬一
     const orderNumber = String(row.orderNumber || `ORD-${Date.now()}-${idx}`); // 提供預設訂單號
     const customerName = String(row.customerName || row.customer?.name || row.姓名 || row[1] || '');
@@ -269,21 +272,27 @@ export const fetchOrders = async (filters?: {
       paymentMethod: String(row.paymentMethod || ''),
       paymentStatus: String(row.paymentStatus || row['paymentStatus'] || row['款項'] || '') as Order['paymentStatus']
     };
-  });
+      });
 
-  // 更新快取
-  orderCache = {
-    timestamp: Date.now(),
-    data: orders,
-    filters: filters ? { ...filters } : undefined
-  };
-
-  // 有過濾條件時前端進行過濾
-  if (filters) {
-    orders = filterOrdersInMemory(orders, filters);
+      // 只在世代未失效時回寫快取，避免晚回舊回應覆蓋新狀態
+      if (requestGeneration === orderCacheGeneration) {
+        orderCache = {
+          timestamp: Date.now(),
+          data: mapped,
+        };
+      }
+      return mapped;
+    })().finally(() => {
+      if (inFlightOrderSnapshot?.promise === nextPromise) {
+        inFlightOrderSnapshot = null;
+      }
+    });
+    inFlightOrderSnapshot = { generation: requestGeneration, promise: nextPromise };
+    snapshotPromise = nextPromise;
   }
 
-  return orders;
+  const orders = await snapshotPromise;
+  return filters ? filterOrdersInMemory(orders, filters) : orders;
 };
 
 // 在記憶體中過濾訂單資料的函數
@@ -365,7 +374,9 @@ export const fetchOrderById = async (id: string): Promise<Order | null> => {
 
 // 清除訂單快取，強制重新從服務器獲取最新數據
 export const clearOrderCache = () => {
+  orderCacheGeneration += 1;
   orderCache = null;
+  inFlightOrderSnapshot = null;
 };
 
 export const fetchOrderStats = async (filters?: Parameters<typeof fetchOrders>[0]): Promise<OrderStats> => {
@@ -460,7 +471,7 @@ export const batchDeleteOrders = async (ids:string[],snapshots:Order[]=[],option
   if(results.some(r=>r.success)){
     // Best effort: a failure only leaves column N out of order until the next delete renumbers it.
     for(let attempt=0;attempt<2;attempt++){
-      try{const res=await fetch('/api/orders/renumber',{method:'POST',credentials:'same-origin'});if(res.status!==429||attempt>0)break;}catch{break;}
+      try{const res=await adminFetch('/api/orders/renumber',{method:'POST'});if(res.status!==429||attempt>0)break;}catch{break;}
       options.onProgress?.({done:results.length,total:ids.length,waitingSeconds:RATE_LIMIT_WAIT_MS/1000});await wait(RATE_LIMIT_WAIT_MS);
     }
   }
@@ -521,6 +532,17 @@ export const detectDuplicateOrders = (orders: Order[]): DuplicateGroup[] => {
 
   // 按重複數量降序排列
   return duplicateGroups.sort((a, b) => b.count - a.count);
+};
+
+/** Pre-computes full E.164 duplicate phone counts in O(N); invalid numbers are ignored. */
+export const buildDuplicatePhoneCounts = (orders: Order[]): Map<string, number> => {
+  const counts = new Map<string, number>();
+  for (const order of orders) {
+    const normalizedPhone = canonicalizePhone(order.customer.phone);
+    if (!normalizedPhone) continue;
+    counts.set(normalizedPhone, (counts.get(normalizedPhone) ?? 0) + 1);
+  }
+  return counts;
 };
 
 // 檢查單個訂單是否為重複訂單

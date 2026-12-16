@@ -41,7 +41,7 @@ const CustomerList: React.FC<CustomerListProps> = ({
     let cancelled = false;
     setLoading(true);
     setLoadError('');
-    fetchCustomers(filters, { forceRefresh: true })
+    fetchCustomers(filters)
       .then((data) => {
         if (cancelled) return;
         setAllCustomers(data);
@@ -49,6 +49,7 @@ const CustomerList: React.FC<CustomerListProps> = ({
       })
       .catch((error: unknown) => {
         if (cancelled) return;
+        if (error instanceof Error && error.name === 'AbortError') return;
         const message = error instanceof Error ? error.message : '客戶資料目前無法讀取，請重新載入。';
         setLoadError(message);
         toast({

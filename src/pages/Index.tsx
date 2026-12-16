@@ -1,10 +1,11 @@
-import OrderOperationsPage from './OrderOperationsPage';
-import ManualOrderPage from './ManualOrderPage';
-import ProductManagementPage from './ProductManagementPage';
-import DeliveryDateSettingsPage from './DeliveryDateSettingsPage';
-import CvsStoresPage from './CvsStoresPage';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
+const OrderOperationsPage = lazy(() => import('./OrderOperationsPage'));
+const ManualOrderPage = lazy(() => import('./ManualOrderPage'));
+const ProductManagementPage = lazy(() => import('./ProductManagementPage'));
+const DeliveryDateSettingsPage = lazy(() => import('./DeliveryDateSettingsPage'));
+const CvsStoresPage = lazy(() => import('./CvsStoresPage'));
+const LazyPageFallback = <div className="p-8 text-center text-sm text-muted-foreground">頁面載入中...</div>;
 import { Button } from '@/components/ui/button';
 import Dashboard from '@/components/Dashboard';
 import CustomerDashboard from '@/components/CustomerDashboard';
@@ -156,7 +157,8 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
   // 重複訂單相關狀態
   const [duplicateGroups, setDuplicateGroups] = useState<DuplicateGroup[]>([]);
   const [showDuplicateDialog, setShowDuplicateDialog] = useState(false);
-  const [hasShownInitialDuplicateAlert, setHasShownInitialDuplicateAlert] = useState(false);
+  const hasShownInitialDuplicateAlertRef = useRef(false);
+  const hasLoadedCustomerStatsRef = useRef(false);
   const [isAutoAlert, setIsAutoAlert] = useState(false);
 
   // 篩選器 ref，用於重置功能
@@ -170,10 +172,10 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
       setDuplicateGroups(duplicates);
 
       // 如果是初次載入且有重複訂單且尚未顯示過警示，則自動彈窗
-      if (isInitialLoad && duplicates.length > 0 && !hasShownInitialDuplicateAlert) {
+      if (isInitialLoad && duplicates.length > 0 && !hasShownInitialDuplicateAlertRef.current) {
         setIsAutoAlert(true); // 設定為自動警示模式
         setShowDuplicateDialog(true);
-        setHasShownInitialDuplicateAlert(true);
+        hasShownInitialDuplicateAlertRef.current = true;
       }
     };
 
@@ -196,15 +198,10 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
     };
 
     updateStatsInitial();
-    updateCustomerStats();
 
     // 處理來自父視窗的訊息
     const handleMessage = (event: MessageEvent) => {
       if(event.source!==window.parent||![window.location.origin,'https://lopokao.767780.xyz'].includes(event.origin))return;
-      // 確保事件來源是期望的父視窗，如果需要更強的安全性
-      // if (event.origin !== 'YOUR_PARENT_DOMAIN') {
-      //   return;
-      // }
 
       if (event.data && typeof event.data === 'object' && event.data.type === 'SET_PAGE_MODE') {
         if (event.data.mode === 'orders' || event.data.mode === 'customers') {
@@ -218,7 +215,15 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
     return () => {
       window.removeEventListener('message', handleMessage);
     };
-  }, [hasShownInitialDuplicateAlert]); // 依賴項包含相關狀態
+  }, []);
+
+  // 僅於切入客戶管理分頁時才首次載入客戶統計，避免訂單首屏無條件全量撈取客戶表
+  useEffect(() => {
+    if (pageMode === 'customers' && !hasLoadedCustomerStatsRef.current) {
+      hasLoadedCustomerStatsRef.current = true;
+      void updateCustomerStats();
+    }
+  }, [pageMode]);
 
   // 一般的統計更新（不會觸發自動警示）
   const updateStats = async () => {
@@ -244,10 +249,10 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
     setDuplicateGroups(duplicates);
 
     // 如果是初次載入且有重複訂單且尚未顯示過警示，則自動彈窗
-    if (isInitialLoad && duplicates.length > 0 && !hasShownInitialDuplicateAlert) {
+    if (isInitialLoad && duplicates.length > 0 && !hasShownInitialDuplicateAlertRef.current) {
       setIsAutoAlert(true); // 設定為自動警示模式
       setShowDuplicateDialog(true);
-      setHasShownInitialDuplicateAlert(true);
+      hasShownInitialDuplicateAlertRef.current = true;
     }
   };
 
@@ -340,11 +345,9 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
     setDashboardRefreshTrigger(prev => prev + 1);
   };
 
-  // 客戶相關處理函數
+  // 客戶相關處理函數（CustomerList 會在篩選變更時載入並透過 onTotalCountChange 回報數量，避免重複請求）
   const handleCustomerFilterChange = (newFilters: Partial<CustomerFilterCriteria>) => {
     setCustomerFilters(prev => ({ ...prev, ...newFilters }));
-    // 當篩選條件改變時，更新客戶統計
-    updateCustomerStatsWithFilters({ ...customerFilters, ...newFilters });
   };
 
   const handleCustomerClick = (customer: CustomerWithStats) => {
@@ -362,19 +365,6 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
     setCustomerDashboardRefreshTrigger(prev => prev + 1);
     // 更新客戶統計
     updateCustomerStats();
-  };
-
-  // 根據篩選條件更新客戶統計
-  const updateCustomerStatsWithFilters = async (filters: CustomerFilterCriteria) => {
-    try {
-      const filteredCustomers = await fetchCustomers(filters);
-      setCustomerStats(prev => ({
-        ...prev,
-        filteredTotal: filteredCustomers.length
-      }));
-    } catch (error) {
-      console.error('Failed to update filtered customer stats:', error);
-    }
   };
 
   // 處理客戶總數變化
@@ -547,11 +537,13 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
           </>
         )}
 
-        {pageMode === 'operations' && <OrderOperationsPage />}
-        {pageMode === 'manual' && <ManualOrderPage onCreated={()=>{handleOrdersChange();updateCustomerStats();setCustomerDashboardRefreshTrigger(previous=>previous+1);}} />}
-        {pageMode === 'products' && <ProductManagementPage />}
-        {pageMode === 'delivery-settings' && <DeliveryDateSettingsPage />}
-        {pageMode === 'stores' && <CvsStoresPage />}
+        <Suspense fallback={LazyPageFallback}>
+          {pageMode === 'operations' && <OrderOperationsPage />}
+          {pageMode === 'manual' && <ManualOrderPage onCreated={()=>{handleOrdersChange();if(hasLoadedCustomerStatsRef.current){void updateCustomerStats();}setCustomerDashboardRefreshTrigger(previous=>previous+1);}} />}
+          {pageMode === 'products' && <ProductManagementPage />}
+          {pageMode === 'delivery-settings' && <DeliveryDateSettingsPage />}
+          {pageMode === 'stores' && <CvsStoresPage />}
+        </Suspense>
         </main>
       </div>
 

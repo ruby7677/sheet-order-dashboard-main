@@ -2,7 +2,6 @@ import { escapeHtml } from '@/utils/htmlUtils';
 
 import { Order } from '@/types/order';
 import { exportToCsv } from '@/services/orderService';
-import ExcelJS from 'exceljs';
 
 export const downloadCsv = (orders: Order[], filename: string = 'orders.csv'): void => {
   const csvContent = exportToCsv(orders);
@@ -119,6 +118,7 @@ export const downloadExcelCsv = (orders: Order[], filename: string = 'excel_orde
  * 提供最佳的相容性和編碼支援
  */
 export const createBlackCatXlsxBuffer = async (orders: Order[]) => {
+    const { default: ExcelJS } = await import('exceljs');
     // 建立新的工作簿
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet('宅配到府訂單');

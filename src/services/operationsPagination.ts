@@ -1,3 +1,4 @@
+import { adminFetch } from './adminApi';
 export const OPERATIONS_PAGE_SIZE = 50;
 export const OPERATIONS_MAX_PAGE_SIZE = 100;
 export const OPERATIONS_MAX_TOTAL = 20_000;
@@ -101,10 +102,8 @@ export async function loadOperationsPage<T>(
 
   let response: Response;
   try {
-    response = await fetch(`${endpoint}?${params.toString()}`, {
+    response = await adminFetch(`${endpoint}?${params.toString()}`, {
       method: 'GET',
-      credentials: 'same-origin',
-      cache: 'no-store',
       headers: { Accept: 'application/json' },
     });
   } catch {

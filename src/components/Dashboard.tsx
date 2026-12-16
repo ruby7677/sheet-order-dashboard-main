@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import StatCard from './StatCard';
-import { fetchOrderStats, clearOrderCache } from '@/services/orderService';
+import { fetchOrderStats } from '@/services/orderService';
 import { OrderStats } from '@/types/order';
 import { FilterCriteria } from '@/types/filters';
 
@@ -30,27 +30,19 @@ const Dashboard: React.FC<DashboardProps> = ({ refreshTrigger = 0, compact = fal
   const [loadError, setLoadError] = useState('');
   const [hasLoadedStats, setHasLoadedStats] = useState(false);
 
-  // 載入統計數據
-  const loadStats = async (immediate: boolean, isStale: () => boolean) => {
+  // 載入統計數據（優先複用 orderService 記憶體快取；異動後已由寫入端主動失效快取）
+  const loadStats = async (isStale: () => boolean) => {
     setLoading(true);
     setLoadError('');
 
-    // 如果需要立即更新，則不延遲
-    if (!immediate) {
-      // 添加短暫延遲，避免過於頻繁的 API 請求（也兼作篩選輸入的防抖）
-      await new Promise(resolve => setTimeout(resolve, 500));
-      if (isStale()) return;
-    }
-
     try {
-      // 清除快取，確保獲取最新數據
-      clearOrderCache();
       const data = await fetchOrderStats(filters);
       if (isStale()) return;
       setStats(data);
       setHasLoadedStats(true);
     } catch (error) {
       if (isStale()) return;
+      if (error instanceof Error && error.name === 'AbortError') return;
       setLoadError(error instanceof Error ? error.message : '訂單統計目前無法讀取，請重新載入。');
     } finally {
       if (!isStale()) setLoading(false);
@@ -61,7 +53,7 @@ const Dashboard: React.FC<DashboardProps> = ({ refreshTrigger = 0, compact = fal
   const filtersKey = JSON.stringify(filters ?? {});
   useEffect(() => {
     let stale = false;
-    void loadStats(refreshTrigger > 0, () => stale);
+    void loadStats(() => stale);
     return () => { stale = true; };
   }, [refreshTrigger, filtersKey]);
 

@@ -1,4 +1,5 @@
 import { CustomerWithStats, CustomerFilterCriteria, CustomerStats } from '@/types/customer';
+import { adminFetch } from './adminApi';
 import { canonicalizePhone } from './orderService';
 
 const getApiEndpoint = (endpoint: string): string => {
@@ -12,6 +13,8 @@ let customerCache: {
   data: CustomerWithStats[];
   filters?: CustomerFilterCriteria;
 } | null = null;
+let customerCacheGeneration = 0;
+let inFlightCustomerSnapshot: { generation: number; promise: Promise<CustomerWithStats[]> } | null = null;
 
 // 快取有效期（毫秒）
 const CACHE_DURATION = 15 * 1000; // 15秒
@@ -91,95 +94,122 @@ export const fetchCustomers = async (
   if (!options?.forceRefresh && customerCache && now - customerCache.timestamp < CACHE_DURATION) {
     return filters ? filterCustomersInMemory(customerCache.data, filters) : customerCache.data;
   }
-  if (options?.forceRefresh) customerCache = null;
-
-  const endpoint = getApiEndpoint('/api/get_customers_from_sheet.php');
-  const response = await fetch(`${endpoint}?nonce=${now}`, {
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
-  });
-  if (!response.ok) throw new Error('客戶資料目前無法讀取，請重新載入或稍後再試。');
-
-  const result = await response.json();
-  if (!result?.success || !Array.isArray(result.data)) {
-    throw new Error('客戶資料回應格式錯誤，請重新載入或稍後再試。');
+  if (options?.forceRefresh) {
+    customerCacheGeneration += 1;
+    customerCache = null;
+    inFlightCustomerSnapshot = null;
   }
 
-  const groups = new Map<string, CustomerWithStats>();
-  (result.data as RawCustomer[]).forEach((row, index) => {
-    const phone = String(row.phone ?? '').trim();
-    const normalizedPhone = phoneForRow(row);
-    const rowId = String(row.id ?? index);
-    // The canonical phone key is only a frontend grouping/selection key, not a
-    // persistent customer UUID and never an ID for a write operation.
-    const id = normalizedPhone ? `phone:${normalizedPhone}` : rowId;
-    const key = id;
-    const name = String(row.name ?? '').trim();
-    const address = String(row.address ?? '').trim();
-    const deliveryMethod = String(row.deliveryMethod ?? '').trim();
-    const orderTime = String(row.orderTime ?? '');
-    const items = String(row.items ?? '');
-    const purchasedItems = productsFromRow(items);
-    const sourceRecord = { rowId, name, phone, deliveryMethod, address, orderTime, items };
-    const existing = groups.get(key);
-
-    if (!existing) {
-      const itemCounts: Record<string, number> = {};
-      addItemCounts(itemCounts, purchasedItems);
-      groups.set(key, {
-        id,
-        name,
-        phone,
-        normalizedPhone,
-        deliveryMethod,
-        address,
-        contactMethod: String(row.contactMethod ?? ''),
-        socialId: String(row.socialId ?? ''),
-        orderTime,
-        items,
-        purchaseCount: 1,
-        purchasedItems,
-        itemCounts,
-        region: extractRegion(address),
-        sourceRecords: [sourceRecord],
+  let snapshotPromise: Promise<CustomerWithStats[]>;
+  if (!options?.forceRefresh && inFlightCustomerSnapshot && inFlightCustomerSnapshot.generation === customerCacheGeneration) {
+    snapshotPromise = inFlightCustomerSnapshot.promise;
+  } else {
+    const requestGeneration = customerCacheGeneration;
+    const nextPromise = (async (): Promise<CustomerWithStats[]> => {
+      const endpoint = getApiEndpoint('/api/get_customers_from_sheet.php');
+      const response = await adminFetch(`${endpoint}?nonce=${Date.now()}`, {
+        method: 'GET',
+        headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
       });
-      return;
-    }
+      if (!response.ok) throw new Error('客戶資料目前無法讀取，請重新載入或稍後再試。');
 
-    existing.sourceRecords = [...(existing.sourceRecords ?? []), sourceRecord];
-    existing.purchaseCount += 1;
-    existing.purchasedItems = Array.from(new Set([...existing.purchasedItems, ...purchasedItems]));
-    addItemCounts(existing.itemCounts ??= {}, purchasedItems);
-    if (isLaterRecord(orderTime, existing.orderTime)) {
-      existing.name = name || existing.name;
-      existing.phone = phone || existing.phone;
-      existing.deliveryMethod = deliveryMethod || existing.deliveryMethod;
-      existing.address = address || existing.address;
-      existing.contactMethod = String(row.contactMethod ?? '') || existing.contactMethod;
-      existing.socialId = String(row.socialId ?? '') || existing.socialId;
-      existing.orderTime = orderTime;
-      existing.items = items || existing.items;
-      existing.region = extractRegion(existing.address);
-    } else {
-      if (!existing.name && name) existing.name = name;
-      if (!existing.address && address) {
-        existing.address = address;
-        existing.region = extractRegion(address);
+      const result = await response.json();
+      if (!result?.success || !Array.isArray(result.data)) {
+        throw new Error('客戶資料回應格式錯誤，請重新載入或稍後再試。');
       }
-      if (!existing.deliveryMethod && deliveryMethod) existing.deliveryMethod = deliveryMethod;
-      if (!existing.items && items) existing.items = items;
-    }
-  });
 
-  const customers = Array.from(groups.values());
-  customers.forEach((customer) => {
-    const counts = customer.itemCounts ?? {};
-    customer.purchasedItems.sort((a, b) => (counts[b] ?? 0) - (counts[a] ?? 0));
-    customer.sourceRecords?.sort(newestFirst);
-  });
-  customers.sort(newestFirst);
-  customerCache = { timestamp: Date.now(), data: customers };
+      const groups = new Map<string, CustomerWithStats>();
+      const purchasedItemSets = new Map<string, Set<string>>();
+      (result.data as RawCustomer[]).forEach((row, index) => {
+        const phone = String(row.phone ?? '').trim();
+        const normalizedPhone = phoneForRow(row);
+        const rowId = String(row.id ?? index);
+        // The canonical phone key is only a frontend grouping/selection key, not a
+        // persistent customer UUID and never an ID for a write operation.
+        const id = normalizedPhone ? `phone:${normalizedPhone}` : rowId;
+        const key = id;
+        const name = String(row.name ?? '').trim();
+        const address = String(row.address ?? '').trim();
+        const deliveryMethod = String(row.deliveryMethod ?? '').trim();
+        const orderTime = String(row.orderTime ?? '');
+        const items = String(row.items ?? '');
+        const purchasedItems = productsFromRow(items);
+        const sourceRecord = { rowId, name, phone, deliveryMethod, address, orderTime, items };
+        const existing = groups.get(key);
+
+        if (!existing) {
+          const itemCounts: Record<string, number> = {};
+          addItemCounts(itemCounts, purchasedItems);
+          purchasedItemSets.set(key, new Set(purchasedItems));
+          groups.set(key, {
+            id,
+            name,
+            phone,
+            normalizedPhone,
+            deliveryMethod,
+            address,
+            contactMethod: String(row.contactMethod ?? ''),
+            socialId: String(row.socialId ?? ''),
+            orderTime,
+            items,
+            purchaseCount: 1,
+            purchasedItems: [],
+            itemCounts,
+            region: extractRegion(address),
+            sourceRecords: [sourceRecord],
+          });
+          return;
+        }
+
+        existing.sourceRecords!.push(sourceRecord);
+        existing.purchaseCount += 1;
+        const itemSet = purchasedItemSets.get(key)!;
+        for (const item of purchasedItems) itemSet.add(item);
+        addItemCounts(existing.itemCounts ??= {}, purchasedItems);
+        if (isLaterRecord(orderTime, existing.orderTime)) {
+          existing.name = name || existing.name;
+          existing.phone = phone || existing.phone;
+          existing.deliveryMethod = deliveryMethod || existing.deliveryMethod;
+          existing.address = address || existing.address;
+          existing.contactMethod = String(row.contactMethod ?? '') || existing.contactMethod;
+          existing.socialId = String(row.socialId ?? '') || existing.socialId;
+          existing.orderTime = orderTime;
+          existing.items = items || existing.items;
+          existing.region = extractRegion(existing.address);
+        } else {
+          if (!existing.name && name) existing.name = name;
+          if (!existing.address && address) {
+            existing.address = address;
+            existing.region = extractRegion(address);
+          }
+          if (!existing.deliveryMethod && deliveryMethod) existing.deliveryMethod = deliveryMethod;
+          if (!existing.items && items) existing.items = items;
+        }
+      });
+
+      const customers = Array.from(groups.values());
+      customers.forEach((customer) => {
+        const counts = customer.itemCounts ?? {};
+        customer.purchasedItems = Array.from(purchasedItemSets.get(customer.id) ?? []).sort(
+          (a, b) => (counts[b] ?? 0) - (counts[a] ?? 0),
+        );
+        customer.sourceRecords?.sort(newestFirst);
+      });
+      customers.sort(newestFirst);
+      if (requestGeneration === customerCacheGeneration) {
+        customerCache = { timestamp: Date.now(), data: customers };
+      }
+      return customers;
+    })().finally(() => {
+      if (inFlightCustomerSnapshot?.promise === nextPromise) {
+        inFlightCustomerSnapshot = null;
+      }
+    });
+    inFlightCustomerSnapshot = { generation: requestGeneration, promise: nextPromise };
+    snapshotPromise = nextPromise;
+  }
+
+  const customers = await snapshotPromise;
   return filters ? filterCustomersInMemory(customers, filters) : customers;
 };
 
@@ -281,5 +311,7 @@ export const getCustomerStats = (customers: CustomerWithStats[]): CustomerStats 
 
 // 清除客戶資料快取
 export const clearCustomerCache = () => {
+  customerCacheGeneration += 1;
   customerCache = null;
+  inFlightCustomerSnapshot = null;
 };

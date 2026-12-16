@@ -1,4 +1,3 @@
-import ExcelJS from 'exceljs';
 import { Order } from '@/types/order';
 
 /**
@@ -7,6 +6,7 @@ import { Order } from '@/types/order';
  * @param filename 檔案名稱
  */
 export async function downloadQuickStoreXlsx(orders: Order[], filename = '快速到店訂單.xlsx') {
+  const { default: ExcelJS } = await import('exceljs');
   // 建立新的工作簿
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet('B2S訂單');
