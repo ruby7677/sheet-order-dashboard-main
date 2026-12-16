@@ -1,4 +1,5 @@
 import {catalogVersionDiagnostic,checkoutGateway,checkoutMutationSchema,CheckoutGatewayError,storeSyncApplySchema,storeSyncPreviewSchema}from './services/CheckoutGateway';
+import {backfillDeletedJournals,canAutoBackfillDeletedJournals}from './services/DeletedJournalBackfill';
 import {listSharedCvsStores,saveSharedCvsStores,SHARED_CVS_MAX_BYTES}from './services/SharedStores';
 import {getLatestSharedCatalog,resetEdgeStoreCatalogCache,searchSharedStoresAtEdgeDetailed}from './services/StoreCatalogEdge';
 import type {CheckoutServiceBinding} from './services/CheckoutGateway';
@@ -208,10 +209,25 @@ app.get('/api/checkouts/pending',async c=>{
  try{
   const binding=(c.env as Env&{CATALOG_API?:CheckoutServiceBinding}).CATALOG_API,jwt=c.req.header('Cf-Access-Jwt-Assertion')||'';
   const request=query.paginated?{action:'list_page' as const,page_size:query.pageSize,...(query.cursor?{cursor:query.cursor}:{})}:{action:'list' as const};
-  const result=await checkoutGateway(binding,jwt,request,c.get('admin').email);c.header('Cache-Control','no-store');
+  const actor=c.get('admin').email;
+  let result=await checkoutGateway(binding,jwt,request,actor);c.header('Cache-Control','no-store');
+  if(!query.paginated&&!Array.isArray(result))throw new CheckoutGatewayError(503,'CATALOG_RESPONSE_INVALID');
+  if(!query.paginated&&(result as unknown[]).length>100)throw new CheckoutGatewayError(409,'OPERATIONS_RELOAD_REQUIRED');
+  const items=query.paginated?(result as OperationsPageEnvelope<unknown>).items:(result as unknown[]);
+  // shortcut: 只檢查第一頁，殘留筆數超過一頁時再改成背景掃描
+  if(!query.cursor&&canAutoBackfillDeletedJournals(c.env.ADMIN_WRITE_EMAILS,actor)){
+   const backfill=await backfillDeletedJournals({
+    db:c.env.CATALOG_DB,
+    items:Array.isArray(items)?items:[],
+    close:async(orderId)=>{await checkoutGateway(binding,jwt,{action:'close_missing_primary',order_id:orderId,reason:'後台刪除訂單自動補結案'});},
+   });
+   if(backfill.refetch){
+    result=await checkoutGateway(binding,jwt,request,actor);
+    if(!query.paginated&&!Array.isArray(result))throw new CheckoutGatewayError(503,'CATALOG_RESPONSE_INVALID');
+    if(!query.paginated&&(result as unknown[]).length>100)throw new CheckoutGatewayError(409,'OPERATIONS_RELOAD_REQUIRED');
+   }
+  }
   if(query.paginated){const page=result as OperationsPageEnvelope<unknown>;return c.json({success:true,data:page.items,pagination:page.pagination});}
-  if(!Array.isArray(result))throw new CheckoutGatewayError(503,'CATALOG_RESPONSE_INVALID');
-  if(result.length>100)throw new CheckoutGatewayError(409,'OPERATIONS_RELOAD_REQUIRED');
   return c.json({success:true,data:result});
  }catch(error){const failure=checkoutGatewayFailure('pending',error);return c.json({success:false,message:'下單／通知待辦清單暫時無法讀取',code:failure.code},failure.status);}
 });
