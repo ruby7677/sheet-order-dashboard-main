@@ -10,11 +10,11 @@ import {getOrderSheetName} from '../services/SheetNames';
 import type {SheetNameEnv} from '../services/SheetNames';
 interface Bindings extends SheetNameEnv {CATALOG_DB:D1Database;GOOGLE_SERVICE_ACCOUNT_KEY?:string;GOOGLE_SHEET_ID?:string;ORDER_WRITE_READY?:string;CATALOG_API?:CheckoutServiceBinding;}
 type C=Context<{Bindings:Bindings}>;
-function service(c:C){
+function service(c:C,existingStore?:OrderSheets){
  if(!c.env.GOOGLE_SERVICE_ACCOUNT_KEY||!c.env.GOOGLE_SHEET_ID)throw new OrderConflict(503,'ORDER_CONFIG_MISSING','訂單資料服務尚未配置');
  const binding=c.env.CATALOG_API,jwt=c.req.header('Cf-Access-Jwt-Assertion')||'';
  const options=binding&&jwt?{closeDeletedJournal:async(orderId:string)=>{await checkoutGateway(binding,jwt,{action:'close_missing_primary',order_id:orderId,reason:'後台刪除訂單自動結案'});}}:undefined;
- return new OrderWriteService(c.env.CATALOG_DB,new OrderSheets(c.env.GOOGLE_SERVICE_ACCOUNT_KEY,c.env.GOOGLE_SHEET_ID,getOrderSheetName(c.env)),options);
+ return new OrderWriteService(c.env.CATALOG_DB,existingStore??new OrderSheets(c.env.GOOGLE_SERVICE_ACCOUNT_KEY,c.env.GOOGLE_SHEET_ID,getOrderSheetName(c.env)),options);
 }
 function fail(c:C,e:unknown){return c.json({success:false,code:e instanceof OrderConflict?e.code:'ORDER_SERVICE_UNAVAILABLE',message:e instanceof OrderConflict?e.message:'訂單服務暫時無法完成，請重新載入確認'},e instanceof OrderConflict?e.status as 400|403|404|409|413|429|503:503);}
 export async function readOrders(c:C){
@@ -25,7 +25,7 @@ export async function readOrders(c:C){
   const legacyUnpagedAlias=c.req.path==='/api/get_orders_from_sheet.php'&&requestedPageSize===undefined&&requestedCursor===undefined;
   const pageSize=requestedPageSize===undefined?DEFAULT_ORDER_PAGE_SIZE:/^\d{1,3}$/.test(requestedPageSize)?Number(requestedPageSize):NaN;
   if(!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>MAX_ORDER_PAGE_SIZE)throw new OrderConflict(400,'INVALID_PAGE_SIZE','每頁筆數須為1至500');
-  const store=new OrderSheets(c.env.GOOGLE_SERVICE_ACCOUNT_KEY,c.env.GOOGLE_SHEET_ID,getOrderSheetName(c.env)),manager=service(c),sourceRows=await store.rows();
+  const store=new OrderSheets(c.env.GOOGLE_SERVICE_ACCOUNT_KEY,c.env.GOOGLE_SHEET_ID,getOrderSheetName(c.env)),manager=service(c,store),sourceRows=await store.rows();
   const indexedRows=sourceRows.slice(1).map((row,sheetIndex)=>({row:rowCells(row),sheetIndex:sheetIndex+1}));
   const ids=indexedRows.map(({row})=>row[OrderColumn.uuid]).filter(id=>uuid.safeParse(id).success).map(id=>id.toLowerCase());if(new Set(ids).size!==ids.length)throw new OrderConflict(409,'DUPLICATE_ORDER_UUID','訂單識別重複，停止修改並請先對帳');
   const visibleRows=indexedRows.filter(({row})=>row[OrderColumn.customerName].trim()&&!row[OrderColumn.archivedAt]);

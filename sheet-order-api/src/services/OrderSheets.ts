@@ -1,5 +1,10 @@
 import {GoogleSheetsService} from './GoogleSheetsService';
 import {OrderConflict,uuid,rowCells,type OrderRow} from './OrderContract';
+/** Isolate-memory cache of the resolved numeric sheet tab ID, keyed by spreadsheet and tab name. Holds no order data. */
+const SELECTED_SHEET_ID_TTL_MS=600000;
+const selectedSheetIdCache=new Map<string,{sheetId:number;expires:number}>();
+/** Test helper: forget every cached sheet tab ID. */
+export function clearSelectedSheetIdCache():void{selectedSheetIdCache.clear();}
 /** Row metadata follows an order when Sheet rows move. Writes never include notes H except an explicit delete clear. */
 export class OrderSheets extends GoogleSheetsService {
  private selectedSheetId?:number;
@@ -12,6 +17,10 @@ export class OrderSheets extends GoogleSheetsService {
   const raw=new Uint8Array(size);let offset=0;for(const c of chunks){raw.set(c,offset);offset+=c.length;}
   if(!r.ok){
    console.error('sheets_http_error',r.status);
+   // 401: drop the isolate token so the next request re-authenticates; never auto-retry (writes are not idempotent).
+   if(r.status===401)this.invalidateAccessTokenCache();
+   // 400/404 can mean the cached tab ID is stale (tab deleted/recreated); re-resolve it on the next call.
+   if(r.status===400||r.status===404)this.forgetSelectedSheetId();
    // Google rejects a 429 before applying it; the per-minute quota is shared by every admin read and write.
    if(r.status===429)throw new OrderConflict(429,'SHEETS_RATE_LIMITED','Google 試算表每分鐘存取次數已達上限，請稍候約一分鐘再試');
    throw new OrderConflict(503,'SHEETS_UNAVAILABLE','Google 訂單服務暫時無法完成操作');
@@ -20,11 +29,15 @@ export class OrderSheets extends GoogleSheetsService {
  }
  private async selectedId():Promise<number>{
   if(this.selectedSheetId!==undefined)return this.selectedSheetId;
+  const key=this.selectedSheetIdKey(),cached=selectedSheetIdCache.get(key);
+  if(cached&&Date.now()<cached.expires){this.selectedSheetId=cached.sheetId;return cached.sheetId;}
   const meta=await this.api<{sheets:Array<{properties:{sheetId:number;title:string}}>}>('?fields=sheets(properties(sheetId,title))','GET');
   const matches=(meta.sheets??[]).filter(s=>s.properties.title===this.sheetName);
   if(matches.length!==1||!Number.isSafeInteger(matches[0]?.properties.sheetId)||matches[0]!.properties.sheetId<0)throw new OrderConflict(503,'SHEET_MISSING','找不到唯一的訂單工作表');
-  this.selectedSheetId=matches[0]!.properties.sheetId;return this.selectedSheetId;
+  this.selectedSheetId=matches[0]!.properties.sheetId;selectedSheetIdCache.set(key,{sheetId:this.selectedSheetId,expires:Date.now()+SELECTED_SHEET_ID_TTL_MS});return this.selectedSheetId;
  }
+ private selectedSheetIdKey():string{return `${this.sheetId}|${this.sheetName}`;}
+ private forgetSelectedSheetId():void{this.selectedSheetId=undefined;selectedSheetIdCache.delete(this.selectedSheetIdKey());}
  private async filter(id:string){return {developerMetadataLookup:{metadataKey:'lopokao_order_uuid',metadataValue:uuid.parse(id),visibility:'DOCUMENT',locationType:'ROW',metadataLocation:{sheetId:await this.selectedId()},locationMatchingStrategy:'INTERSECTING_LOCATION'}};}
  private parseRange(range:string|undefined):{rowNumber:number;endColumn:number}|null{
   if(!range)return null;
@@ -38,7 +51,7 @@ export class OrderSheets extends GoogleSheetsService {
  }
  private parseSingleMatch(data:MatchedRows,id:string,allowBlank:boolean):OrderRow{
   const ranges=data.valueRanges??[];if(ranges.length!==1)throw new OrderConflict(409,'ORDER_METADATA_CONFLICT','訂單定位需先核對');
-  const valueRange=ranges[0]!.valueRange,location=this.parseRange(valueRange?.range);if(!location)throw new OrderConflict(409,'ORDER_METADATA_CONFLICT','訂單定位不在指定工作表，停止修改');
+  const valueRange=ranges[0]!.valueRange,location=this.parseRange(valueRange?.range);if(!location){this.forgetSelectedSheetId();throw new OrderConflict(409,'ORDER_METADATA_CONFLICT','訂單定位不在指定工作表，停止修改');}
   const values=valueRange?.values;
   if(values!==undefined&&values.length!==0&&values.length!==1)throw new OrderConflict(409,'ORDER_METADATA_CONFLICT','訂單定位回傳多列，停止修改');
   if(values?.length===1&&!Array.isArray(values[0]))throw new OrderConflict(409,'ORDER_METADATA_CONFLICT','訂單列格式不正確，停止修改');

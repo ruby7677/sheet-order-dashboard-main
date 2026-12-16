@@ -15,7 +15,9 @@ declare module 'hono' { interface ContextVariableMap { admin: AdminIdentity } }
 type AccessClaims = { sub?: unknown; email?: unknown; exp?: unknown; iat?: unknown; nbf?: unknown; iss?: unknown; aud?: unknown };
 type AccessKey = JsonWebKey & { kid?: string };
 // Only public signing keys are cached, never users, tokens or request state.
-const keyCache = new Map<string, { expires: number; keys: AccessKey[] }>();
+// Imported CryptoKeys live inside the same 5-minute entry, so JWKS refresh or rotation drops them together.
+type KeyCacheEntry = { expires: number; keys: AccessKey[]; imported: Map<string, CryptoKey> };
+const keyCache = new Map<string, KeyCacheEntry>();
 
 export class AccessError extends Error {
   constructor(public status: 401 | 403 | 503, public code: string) { super(code); }
@@ -34,9 +36,9 @@ function decode(part: string): Uint8Array {
   try { return Uint8Array.from(atob(part.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - part.length % 4) % 4)), c => c.charCodeAt(0)); }
   catch { throw new AccessError(401, 'INVALID_ACCESS_TOKEN'); }
 }
-async function signingKeys(issuer: string, fetcher: typeof fetch): Promise<AccessKey[]> {
+async function signingKeys(issuer: string, fetcher: typeof fetch): Promise<KeyCacheEntry> {
   const cached = keyCache.get(issuer);
-  if (cached && cached.expires > Date.now()) return cached.keys;
+  if (cached && cached.expires > Date.now()) return cached;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
   try {
@@ -45,8 +47,9 @@ async function signingKeys(issuer: string, fetcher: typeof fetch): Promise<Acces
     const value = await response.json() as { keys?: AccessKey[] };
     const keys = value.keys?.filter(k => k.kty === 'RSA' && typeof k.kid === 'string' && typeof k.n === 'string' && typeof k.e === 'string');
     if (!keys?.length) throw new Error('jwks missing');
-    keyCache.set(issuer, { keys, expires: Date.now() + 300000 });
-    return keys;
+    const entry: KeyCacheEntry = { keys, expires: Date.now() + 300000, imported: new Map() };
+    keyCache.set(issuer, entry);
+    return entry;
   } catch { throw new AccessError(503, 'ACCESS_KEYS_UNAVAILABLE'); }
   finally { clearTimeout(timeout); }
 }
@@ -69,11 +72,16 @@ export async function verifyAccessToken(token: string, env: AccessEnv, fetcher: 
       !(claims.aud === config.audience || (Array.isArray(claims.aud) && claims.aud.includes(config.audience)))) {
     throw new AccessError(401, 'INVALID_ACCESS_TOKEN');
   }
-  const keys = await signingKeys(config.issuer, fetcher);
-  const jwk = keys.find(k => k.kid === header.kid);
+  const entry = await signingKeys(config.issuer, fetcher);
+  const kid = header.kid;
+  const jwk = entry.keys.find(k => k.kid === kid);
   if (!jwk) throw new AccessError(401, 'INVALID_ACCESS_TOKEN');
   try {
-    const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    let key = entry.imported.get(kid);
+    if (!key) {
+      key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+      entry.imported.set(kid, key);
+    }
     const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, decode(signature), new TextEncoder().encode(`${head}.${body}`));
     if (!valid) throw new Error('signature invalid');
   } catch { throw new AccessError(401, 'INVALID_ACCESS_TOKEN'); }

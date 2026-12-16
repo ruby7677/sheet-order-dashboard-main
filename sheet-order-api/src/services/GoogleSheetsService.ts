@@ -1,5 +1,16 @@
 import { ApiError, GoogleSheetsConfig, GoogleSheetsApiResponse, SpreadsheetInfo } from '../types';
 
+const GOOGLE_SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+type CachedToken = { token: string; expires: number };
+// Isolate-memory L1 only: bearer tokens are never written to KV or any shared store.
+// Keys isolate client_email, private_key_id, scope and a SHA-256 of the whole key JSON so fixtures/rotated keys never collide.
+const tokenCache = new Map<string, CachedToken>();
+
+/** Test helper: drop every isolate-cached OAuth token. */
+export function clearGoogleTokenCache(): void {
+	tokenCache.clear();
+}
+
 /**
  * Google Sheets API 服務類別
  * 處理與 Google Sheets 的所有互動，包括認證、資料讀取和錯誤處理
@@ -9,6 +20,7 @@ export class GoogleSheetsService {
 	private spreadsheetId: string;
 	private accessToken: string | null = null;
 	private tokenExpiry: number = 0;
+	private tokenCacheKey: string | null = null;
 
 	constructor(serviceAccountKey: string | undefined, spreadsheetId: string | undefined) {
 		if (!serviceAccountKey || typeof serviceAccountKey !== 'string' || serviceAccountKey.trim().length === 0) {
@@ -26,11 +38,6 @@ export class GoogleSheetsService {
 	 * 使用 Service Account 進行 JWT 認證
 	 */
 	protected async getAccessToken(): Promise<string> {
-		// 檢查現有權杖是否仍然有效
-		if (this.accessToken && Date.now() < this.tokenExpiry) {
-			return this.accessToken;
-		}
-
 		try {
 			// 增加除錯資訊
 			if (!this.serviceAccountKey) {
@@ -49,55 +56,95 @@ export class GoogleSheetsService {
 			} catch (parseError) {
 				throw new ApiError(500, '服務帳戶金鑰格式錯誤', 'JSON_PARSE_ERROR');
 			}
-			
-			// 建立 JWT payload
-			const now = Math.floor(Date.now() / 1000);
-			const payload = {
-				iss: serviceAccount.client_email,
-				scope: 'https://www.googleapis.com/auth/spreadsheets',
-				aud: 'https://oauth2.googleapis.com/token',
-				exp: now + 3600, // 1 小時後過期
-				iat: now
-			};
 
-			// 使用 Web Crypto API 建立 JWT
-			const jwt = await this.createJWT(payload, serviceAccount.private_key);
-
-			// 向 Google OAuth2 端點請求存取權杖
-			const response = await fetch('https://oauth2.googleapis.com/token', {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/x-www-form-urlencoded'
-				},
-				body: new URLSearchParams({
-					grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-					assertion: jwt
-				})
-			});
-
-			if (!response.ok) {
-                await response.body?.cancel();
-                throw new ApiError(401, 'Google OAuth 認證失敗', 'AUTH_FAILED');
+			const cacheKey = await this.accessTokenCacheKey(serviceAccount);
+			const cached = tokenCache.get(cacheKey);
+			if (cached && Date.now() < cached.expires) {
+				this.accessToken = cached.token;
+				this.tokenExpiry = cached.expires;
+				return cached.token;
 			}
 
-			const tokenData = await response.json() as { 
-				access_token: string; 
-				expires_in: number; 
-				token_type: string;
-			};
-			
-			if (!tokenData.access_token) {
-				throw new ApiError(401, 'Google OAuth 回應中缺少 access_token', 'MISSING_ACCESS_TOKEN');
-			}
-			
-			this.accessToken = tokenData.access_token;
-			this.tokenExpiry = Date.now() + (tokenData.expires_in * 1000) - 60000; // 提前1分鐘過期
-
-			return this.accessToken;
+			// Do not share in-flight fetch Promises across Workers request contexts; workerd cancels I/O if the initiating request aborts.
+			const fresh = await this.requestAccessToken(serviceAccount, cacheKey);
+			this.accessToken = fresh.token;
+			this.tokenExpiry = fresh.expires;
+			return fresh.token;
 		} catch (error) {
 			if (error instanceof ApiError) {throw error;}
 			throw new ApiError(500, `取得存取權杖失敗: ${error instanceof Error ? error.message : String(error)}`, 'TOKEN_ERROR');
 		}
+	}
+
+	private async accessTokenCacheKey(serviceAccount: { client_email?: unknown; private_key_id?: unknown }): Promise<string> {
+		if (this.tokenCacheKey) {return this.tokenCacheKey;}
+		const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(this.serviceAccountKey));
+		const keyHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+		this.tokenCacheKey = `${String(serviceAccount.client_email ?? '')}|${String(serviceAccount.private_key_id ?? '')}|${GOOGLE_SHEETS_SCOPE}|${keyHash}`;
+		return this.tokenCacheKey;
+	}
+
+	private async requestAccessToken(serviceAccount: { client_email: string; private_key: string }, cacheKey: string): Promise<CachedToken> {
+		// 建立 JWT payload
+		const now = Math.floor(Date.now() / 1000);
+		const payload = {
+			iss: serviceAccount.client_email,
+			scope: GOOGLE_SHEETS_SCOPE,
+			aud: 'https://oauth2.googleapis.com/token',
+			exp: now + 3600, // 1 小時後過期
+			iat: now
+		};
+
+		// 使用 Web Crypto API 建立 JWT
+		const jwt = await this.createJWT(payload, serviceAccount.private_key);
+
+		// 向 Google OAuth2 端點請求存取權杖
+		const response = await fetch('https://oauth2.googleapis.com/token', {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/x-www-form-urlencoded'
+			},
+			body: new URLSearchParams({
+				grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+				assertion: jwt
+			})
+		});
+
+		if (!response.ok) {
+			await response.body?.cancel();
+			throw new ApiError(401, 'Google OAuth 認證失敗', 'AUTH_FAILED');
+		}
+
+		const tokenData = await response.json() as { 
+			access_token: string; 
+			expires_in: number; 
+			token_type: string;
+		};
+		
+		if (!tokenData.access_token) {
+			throw new ApiError(401, 'Google OAuth 回應中缺少 access_token', 'MISSING_ACCESS_TOKEN');
+		}
+
+		const expires = Date.now() + (tokenData.expires_in * 1000) - 60000; // 提前1分鐘過期
+		const entry = { token: tokenData.access_token, expires };
+		// Only cache a well-formed lifetime; a missing or very short expires_in is used for this request only.
+		if (Number.isFinite(tokenData.expires_in) && tokenData.expires_in > 60) {
+			tokenCache.set(cacheKey, entry);
+		}
+		return entry;
+	}
+
+	/**
+	 * Drop this key's cached token after Google answers 401. Never retries a request by itself.
+	 * Only evicts the entry this instance used, so a fresher token fetched concurrently survives.
+	 */
+	protected invalidateAccessTokenCache(): void {
+		const used = this.accessToken;
+		this.accessToken = null;
+		this.tokenExpiry = 0;
+		if (!this.tokenCacheKey) {return;}
+		const cached = tokenCache.get(this.tokenCacheKey);
+		if (cached && used !== null && cached.token === used) {tokenCache.delete(this.tokenCacheKey);}
 	}
 
 	/**
@@ -188,8 +235,7 @@ export class GoogleSheetsService {
 					
 					// 如果是認證錯誤，清除快取的權杖並重試
 					if (response.status === 401 && attempt < retryCount) {
-						this.accessToken = null;
-						this.tokenExpiry = 0;
+						this.invalidateAccessTokenCache();
 						continue;
 					}
 					
@@ -221,8 +267,7 @@ export class GoogleSheetsService {
 				
 				if (error instanceof ApiError && error.statusCode === 401) {
 					// 認證錯誤，清除權杖
-					this.accessToken = null;
-					this.tokenExpiry = 0;
+					this.invalidateAccessTokenCache();
 				}
 				
 				// 如果不是最後一次嘗試，等待後重試
@@ -267,8 +312,7 @@ export class GoogleSheetsService {
 					const errorText = await response.text();
 					
 					if (response.status === 401 && attempt < retryCount) {
-						this.accessToken = null;
-						this.tokenExpiry = 0;
+						this.invalidateAccessTokenCache();
 						continue;
 					}
 					
@@ -284,8 +328,7 @@ export class GoogleSheetsService {
 				lastError = error instanceof ApiError ? error : new ApiError(500, `網路錯誤: ${error instanceof Error ? error.message : String(error)}`, 'NETWORK_ERROR');
 				
 				if (error instanceof ApiError && error.statusCode === 401) {
-					this.accessToken = null;
-					this.tokenExpiry = 0;
+					this.invalidateAccessTokenCache();
 				}
 				
 				if (attempt < retryCount) {
@@ -339,8 +382,7 @@ export class GoogleSheetsService {
 					const errorText = await response.text();
 					
 					if (response.status === 401 && attempt < retryCount) {
-						this.accessToken = null;
-						this.tokenExpiry = 0;
+						this.invalidateAccessTokenCache();
 						continue;
 					}
 					
@@ -356,8 +398,7 @@ export class GoogleSheetsService {
 				lastError = error instanceof ApiError ? error : new ApiError(500, `網路錯誤: ${error instanceof Error ? error.message : String(error)}`, 'NETWORK_ERROR');
 				
 				if (error instanceof ApiError && error.statusCode === 401) {
-					this.accessToken = null;
-					this.tokenExpiry = 0;
+					this.invalidateAccessTokenCache();
 				}
 				
 				if (attempt < retryCount) {
@@ -415,8 +456,7 @@ export class GoogleSheetsService {
 					const errorText = await response.text();
 					
 					if (response.status === 401 && attempt < retryCount) {
-						this.accessToken = null;
-						this.tokenExpiry = 0;
+						this.invalidateAccessTokenCache();
 						continue;
 					}
 					
@@ -433,8 +473,7 @@ export class GoogleSheetsService {
 				lastError = error instanceof ApiError ? error : new ApiError(500, `網路錯誤: ${error instanceof Error ? error.message : String(error)}`, 'NETWORK_ERROR');
 				
 				if (error instanceof ApiError && error.statusCode === 401) {
-					this.accessToken = null;
-					this.tokenExpiry = 0;
+					this.invalidateAccessTokenCache();
 				}
 				
 				if (attempt < retryCount) {
@@ -471,8 +510,7 @@ export class GoogleSheetsService {
 					const errorText = await response.text();
 					
 					if (response.status === 401 && attempt < retryCount) {
-						this.accessToken = null;
-						this.tokenExpiry = 0;
+						this.invalidateAccessTokenCache();
 						continue;
 					}
 					
@@ -489,8 +527,7 @@ export class GoogleSheetsService {
 				lastError = error instanceof ApiError ? error : new ApiError(500, `網路錯誤: ${error instanceof Error ? error.message : String(error)}`, 'NETWORK_ERROR');
 				
 				if (error instanceof ApiError && error.statusCode === 401) {
-					this.accessToken = null;
-					this.tokenExpiry = 0;
+					this.invalidateAccessTokenCache();
 				}
 				
 				if (attempt < retryCount) {
