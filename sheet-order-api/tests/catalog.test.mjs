@@ -10,7 +10,7 @@ const esbuild=require('esbuild');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'lopokao-catalog-test-'));
 fs.writeFileSync(path.join(temp,'entry.ts'),`export {validateSharedCsvBytes} from ${JSON.stringify(path.join(root,'src/services/SharedStores.ts'))};export {CatalogService,CatalogError,validateProduct,visibleProducts} from ${JSON.stringify(path.join(root,'src/services/CatalogService.ts'))};export {default as catalogApp} from ${JSON.stringify(path.join(root,'src/catalogWorker.ts'))};`);
 await esbuild.build({entryPoints:[path.join(temp,'entry.ts')],bundle:true,format:'esm',platform:'browser',outfile:path.join(temp,'entry.mjs')});
-const {CatalogService,validateProduct,catalogApp,validateSharedCsvBytes}=await import(pathToFileURL(path.join(temp,'entry.mjs')).href);
+const {CatalogService,validateProduct,visibleProducts,catalogApp,validateSharedCsvBytes}=await import(pathToFileURL(path.join(temp,'entry.mjs')).href);
 const db=createSQLiteTestDatabase();
 try{
  const schema=fs.readFileSync(path.join(root,'migrations/0001_catalog.sql'),'utf8');
@@ -22,6 +22,21 @@ try{
  await assert.rejects(()=>service.saveProduct('one',{price:110},1,'fixture-admin'),e=>e.status===503);
  assert.equal((await catalogApp.request('https://catalog.invalid/service/snapshot',{},env)).status,401);
  assert.equal((await catalogApp.request('https://catalog.invalid/api/orders',{},env)).status,404);
+ const sqlSeen=[],spyDb={prepare:sql=>{sqlSeen.push(sql);return db.prepare(sql);}};
+ assert.equal(await new CatalogService(spyDb).version(),1);
+ assert.deepEqual(sqlSeen,['SELECT revision FROM catalog_state WHERE id=1'],'version() must not read or parse the payload');
+ const taipeiToday=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei'}).format(new Date());
+ const versionResponse=await catalogApp.request('https://catalog.invalid/public/version',{},{...env,CATALOG_DB:spyDb});
+ assert.equal(versionResponse.status,200);assert.equal(versionResponse.headers.get('Cache-Control'),'no-store');
+ const versionBody=await versionResponse.json();assert.match(versionBody.day,/^\d{4}-\d{2}-\d{2}$/);
+ assert.ok([taipeiToday,new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei'}).format(new Date())].includes(versionBody.day),'day must be the Asia/Taipei date');
+ assert.deepEqual({...versionBody,day:undefined},{success:true,revision:1,day:undefined});
+ assert.ok(!sqlSeen.slice(1).some(sql=>/payload/.test(sql)),'/public/version must not read the payload');
+ const emptyDb=createSQLiteTestDatabase();try{await emptyDb.prepare('CREATE TABLE catalog_state(id INTEGER PRIMARY KEY,revision INTEGER)').run();await assert.rejects(()=>new CatalogService(emptyDb).version(),e=>e.status===503&&e.message==='設定資料尚未匯入');}finally{emptyDb.close();}
+ const mixed=[{id:'a',is_active:true,stock_quantity:1,stock_status:'available',sort_order:2},{id:'b',is_active:'true',stock_quantity:1,stock_status:'available'},{id:'c',is_active:1,stock_quantity:1,stock_status:'available'},{id:'d',is_active:false,stock_quantity:1,stock_status:'available'},{id:'e',stock_quantity:1,stock_status:'available'},{id:'f',is_active:true,stock_quantity:0,stock_status:'available',sort_order:1}];
+ assert.deepEqual(visibleProducts(mixed).map(p=>p.id),['f','a'],'Public listing keeps only is_active === true (PHP parity)');
+ assert.equal(visibleProducts(mixed)[0].stock_status,'sold_out');
+ assert.equal(visibleProducts(mixed,true).length,6,'Admin listing still includes every product');
  await db.prepare('UPDATE catalog_state SET write_ready=1 WHERE id=1').run();
  const modified=await service.saveProduct('one',{price:110},1,'fixture-admin');assert.equal(modified.revision,2);assert.equal(modified.products[0].weight,'600±20g');
  await assert.rejects(()=>service.saveProduct('one',{price:120},1,'fixture-admin'),e=>e.status===409);

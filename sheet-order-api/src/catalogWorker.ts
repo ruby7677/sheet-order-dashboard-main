@@ -16,7 +16,9 @@ app.use('*',bodyLimit({maxSize:32768,onError:c=>c.json({success:false,message:'�
 app.use('*',async(c,next)=>{c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');await next();});
 app.onError((e,c)=>c.json({success:false,message:e instanceof CatalogError?e.message:'設定服務暫時無法使用'},e instanceof CatalogError?e.status:503));
 app.get('/public/catalog',async c=>{const s=await new CatalogService(c.env.CATALOG_DB!).snapshot();const delivery=structuredClone(s.delivery);delete delivery.delivery_period.updated_by;return c.json({success:true,data:{products:visibleProducts(s.products),delivery},revision:s.revision});});
-app.get('/public/version',async c=>{const s=await new CatalogService(c.env.CATALOG_DB!).snapshot();return c.json({success:true,revision:s.revision});});
+// Same day format as api/catalog_version.php (Asia/Taipei, Y-m-d) so clients roll over at local midnight.
+const taipeiDay=(now=new Date()):string=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(x=>[x.type,x.value]));return `${p.year}-${p.month}-${p.day}`;};
+app.get('/public/version',async c=>{const revision=await new CatalogService(c.env.CATALOG_DB!).version();return c.json({success:true,revision,day:taipeiDay()});});
 app.post('/internal/checkout-reconciliation',async c=>{
  const origin=c.req.header('Origin');
  if(origin&&!allowedOrigins(c.env).includes(origin))return c.json({success:false,message:'來源不允許'},403);

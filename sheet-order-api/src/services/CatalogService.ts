@@ -66,7 +66,8 @@ export function validateDelivery(value: unknown, previous: DeliveryRules, actor:
   }};
 }
 export function visibleProducts(products: CatalogProduct[], all = false): CatalogProduct[] {
-  return products.filter(p => all || p.is_active).map<CatalogProduct>(p => ({...p,stock_status:p.stock_status==='sold_out'||p.stock_quantity===0?'sold_out':p.stock_status})).sort((a,b)=>Number(a.sort_order||0)-Number(b.sort_order||0));
+  // Public listing matches PHP app_catalog_public_products: only a literal boolean true is visible.
+  return products.filter(p => all || p.is_active === true).map<CatalogProduct>(p => ({...p,stock_status:p.stock_status==='sold_out'||p.stock_quantity===0?'sold_out':p.stock_status})).sort((a,b)=>Number(a.sort_order||0)-Number(b.sort_order||0));
 }
 export class CatalogService {
   constructor(private db: D1Database) { if (!db) throw new CatalogError(503,'設定資料服務尚未配置'); }
@@ -75,6 +76,12 @@ export class CatalogService {
     const row = await this.db.prepare('SELECT revision,payload,write_ready FROM catalog_state WHERE id=1').first<{revision:number;payload:string;write_ready:number}>();
     if (!row) throw new CatalogError(503,'設定資料尚未匯入');
     return { ...JSON.parse(row.payload) as CatalogPayload, revision:row.revision,read_only:row.write_ready!==1 };
+  }
+  /** Lightweight freshness probe: reads only the revision column, never the payload. */
+  async version(): Promise<number> {
+    const row = await this.db.prepare('SELECT revision FROM catalog_state WHERE id=1').first<{revision:number}>();
+    if (!row) throw new CatalogError(503,'設定資料尚未匯入');
+    return row.revision;
   }
   private mutation(s: CatalogSnapshot, kind: string, actor: string, details: unknown): D1PreparedStatement {
     // A NULL guard aborts the entire D1 batch when the revision/readiness/state is stale.
