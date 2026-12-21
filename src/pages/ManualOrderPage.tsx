@@ -16,14 +16,14 @@ import {
   discardUnrecoverableManualPending,
   getManualOptions,
   hasManualPending,
-  preloadManualStoreCatalog,
   recoverManualDraft,
   retryManualOrder,
-  searchManualStores,
-  searchManualStoresLocal,
   submitManualOrder,
 } from '@/services/manualOrderService';
-import type { ManualOptions, ManualReceipt, ManualStore } from '@/services/manualOrderService';
+import type { ManualOptions, ManualReceipt } from '@/services/manualOrderService';
+import { useManualStoreSearch } from '@/hooks/useManualStoreSearch';
+import { useSmartPaste } from '@/hooks/useSmartPaste';
+import { SmartPastePanel } from '@/components/manual/SmartPastePanel';
 import { SELF_PICKUP_ADDRESS } from '@/data/taiwanDistricts';
 import {
   getAvailableManualDates,
@@ -57,11 +57,8 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
   const [originalQuote, setOriginalQuote] = useState<{ total: number; shipping: number } | null>(null);
   const [restored, setRestored] = useState(false);
   const [review, setReview] = useState(false);
-  const [storeQuery, setStoreQuery] = useState('');
-  const [stores, setStores] = useState<ManualStore[]>([]);
-  const [storeBusy, setStoreBusy] = useState(false);
-  const [storeError, setStoreError] = useState('');
-  const storeRequest = useRef<AbortController | null>(null);
+  const storeSearch = useManualStoreSearch(fields.deliveryMethod);
+  const abortStoreSearch = storeSearch.abort;
   const lock = useRef(false);
   const errorRef = useRef<HTMLDivElement>(null);
 
@@ -131,9 +128,9 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
     void boot();
     return () => {
       current = false;
-      storeRequest.current?.abort();
+      abortStoreSearch();
     };
-  }, [email, optionsVersion]);
+  }, [email, optionsVersion, abortStoreSearch]);
 
   useEffect(() => {
     if (!pending) return;
@@ -144,10 +141,6 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [pending]);
-
-  useEffect(() => {
-    if (fields.deliveryMethod === '7-11門市') void preloadManualStoreCatalog();
-  }, [fields.deliveryMethod]);
 
   const selectedItems = (options?.products || [])
     .filter((product) => (quantities[product.id] || 0) > 0)
@@ -176,6 +169,13 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
   const total = subtotal + shipping;
   const availableDates = getAvailableManualDates(options, fields.deliveryMethod);
   const disabled = busy || optionsLoading || (pending && restored);
+  const smartPaste = useSmartPaste({
+    options, fields, quantities, paymentChoice, setFields, setQuantities, choosePayment, storeQuery: storeSearch.storeQuery,
+    searchStore: (query) => { storeSearch.changeStoreQuery(query); void storeSearch.findStores(query); },
+    disabledReason: pending ? '上一張手抄單結果尚待確認，暫停智慧貼上' : review ? '核對中，返回修改後才能使用智慧貼上'
+      : disabled || !options || options.readOnly ? '手抄單設定讀取中或尚未啟用' : null,
+    lockKey: `${review}|${pending}|${restored}`,
+  });
 
   const setProductQuantity = (productId: string, maxLimit: number, next: number) => {
     const clamped = Math.max(0, Math.min(maxLimit, Number.isFinite(next) ? Math.floor(next) : 0));
@@ -253,33 +253,6 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
     }
   }
 
-  async function findStores() {
-    const local = searchManualStoresLocal(storeQuery);
-    if (local !== null) {
-      storeRequest.current?.abort();
-      setStoreBusy(false);
-      setStoreError('');
-      setStores(local);
-      return;
-    }
-    storeRequest.current?.abort();
-    const controller = new AbortController();
-    storeRequest.current = controller;
-    setStoreBusy(true);
-    setStoreError('');
-    try {
-      const result = await searchManualStores(storeQuery, controller.signal);
-      if (!controller.signal.aborted) setStores(result);
-    } catch (e) {
-      if (!controller.signal.aborted) {
-        setStores([]);
-        setStoreError(e instanceof Error ? e.message : '門市搜尋失敗');
-      }
-    } finally {
-      if (storeRequest.current === controller) setStoreBusy(false);
-    }
-  }
-
   function confirmDiscardPending() {
     try {
       discardUnrecoverableManualPending(email);
@@ -305,8 +278,8 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
       setOriginalQuote(null);
       setRestored(false);
       setError('');
-      setStoreQuery('');
-      setStores([]);
+      storeSearch.reset();
+      smartPaste.reset();
       setOptions(null);
       reloadOptions();
     } catch (e) {
@@ -378,6 +351,8 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
 
       {options?.readOnly && <p role="status">手抄單尚未啟用，目前只能查看設定。</p>}
 
+      <SmartPastePanel controller={smartPaste} options={options} total={total} />
+
       {(!optionsError || options) && <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -398,7 +373,7 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
             quantities={quantities}
             totalUnits={totalUnits}
             subtotal={subtotal}
-            onSetQuantity={setProductQuantity}
+            onSetQuantity={(id, max, next) => { smartPaste.markTouched(`q:${id}`); setProductQuantity(id, max, next); }}
           />
 
           <ManualOrderDeliverySection
@@ -406,12 +381,14 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
             options={options}
             availableDates={availableDates}
             paymentChoice={paymentChoice}
-            storeQuery={storeQuery}
-            stores={stores}
-            storeBusy={storeBusy}
-            storeError={storeError}
-            onChangeField={change}
+            storeQuery={storeSearch.storeQuery}
+            stores={storeSearch.stores}
+            storeBusy={storeSearch.storeBusy}
+            storeError={storeSearch.storeError}
+            onChangeField={(key, value) => { smartPaste.markTouched(key); change(key, value); }}
+            lowFields={smartPaste.lowFields}
             onChangeDeliveryMethod={(method) => {
+              smartPaste.markTouched('deliveryMethod');
               setFields((previous) => ({
                 ...previous,
                 deliveryMethod: method,
@@ -423,21 +400,15 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
                 storeAddress: '',
                 storeId: '',
               }));
-              setStores([]);
+              storeSearch.clearResults();
             }}
-            onChangeDistrict={(district) =>
-              setFields((previous) => ({ ...previous, district, area: '' }))
-            }
-            onChoosePayment={choosePayment}
-            onStoreQueryChange={(next) => {
-              storeRequest.current?.abort();
-              setStoreBusy(false);
-              setStoreError('');
-              setStoreQuery(next);
-              const local = next.trim() ? searchManualStoresLocal(next) : null;
-              setStores(local ?? []);
+            onChangeDistrict={(district) => {
+              smartPaste.markTouched('district');
+              setFields((previous) => ({ ...previous, district, area: '' }));
             }}
-            onFindStores={() => void findStores()}
+            onChoosePayment={(choice) => { smartPaste.markTouched('paymentChoice'); choosePayment(choice); }}
+            onStoreQueryChange={(next) => { smartPaste.markTouched('storeQuery'); storeSearch.changeStoreQuery(next); }}
+            onFindStores={() => void storeSearch.findStores()}
             onSelectStore={(store) => {
               setFields((previous) => ({
                 ...previous,
@@ -445,7 +416,7 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
                 storeName: store.name,
                 storeAddress: store.address,
               }));
-              setStores([]);
+              storeSearch.clearResults();
             }}
           />
 

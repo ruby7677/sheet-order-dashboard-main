@@ -136,6 +136,8 @@ interface ManualOrderDeliverySectionProps {
   onStoreQueryChange: (next: string) => void;
   onFindStores: () => void;
   onSelectStore: (store: ManualStore) => void;
+  /** 智慧貼上帶入、需要確認的欄位（琥珀色標示，手改後消失）。 */
+  lowFields?: ReadonlySet<string>;
 }
 
 export const ManualOrderDeliverySection: React.FC<ManualOrderDeliverySectionProps> = ({
@@ -154,7 +156,14 @@ export const ManualOrderDeliverySection: React.FC<ManualOrderDeliverySectionProp
   onStoreQueryChange,
   onFindStores,
   onSelectStore,
+  lowFields,
 }) => {
+  const isLow = (key: string) => lowFields?.has(key) ?? false;
+  const lowClass = (key: string) => (isLow(key) ? ' border-amber-500 ring-1 ring-amber-400' : '');
+  const lowHint = (key: string) =>
+    isLow(key) ? (
+      <p id={`manual-${key}-low`} className="text-sm text-amber-700 dark:text-amber-300">智慧貼上帶入，請確認</p>
+    ) : null;
   const textField = (
     key: keyof ManualOrderFields,
     label: string,
@@ -169,10 +178,11 @@ export const ManualOrderDeliverySection: React.FC<ManualOrderDeliverySectionProp
         id={`manual-${key}`}
         value={fields[key]}
         onChange={(event) => onChangeField(key, event.target.value as never)}
-        className="h-11 text-base"
-        aria-describedby={hint ? `manual-${key}-help` : undefined}
+        className={`h-11 text-base${lowClass(key)}`}
+        aria-describedby={[hint ? `manual-${key}-help` : '', isLow(key) ? `manual-${key}-low` : ''].filter(Boolean).join(' ') || undefined}
         {...extra}
       />
+      {lowHint(key)}
       {hint && (
         <p id={`manual-${key}-help`} className="text-sm leading-relaxed text-muted-foreground">
           {hint}
@@ -194,7 +204,8 @@ export const ManualOrderDeliverySection: React.FC<ManualOrderDeliverySectionProp
           <Label htmlFor="manual-method">配送方式</Label>
           <select
             id="manual-method"
-            className={selectClass}
+            aria-describedby={isLow('deliveryMethod') ? 'manual-deliveryMethod-low' : undefined}
+            className={selectClass + lowClass('deliveryMethod')}
             value={fields.deliveryMethod}
             onChange={(event) => onChangeDeliveryMethod(event.target.value as ManualOrderFields['deliveryMethod'])}
           >
@@ -202,6 +213,7 @@ export const ManualOrderDeliverySection: React.FC<ManualOrderDeliverySectionProp
             <option>7-11門市</option>
             <option>來店自取</option>
           </select>
+          {lowHint('deliveryMethod')}
         </div>
         <div className="space-y-2">
           <Label htmlFor="manual-date">到貨／取貨日期</Label>
@@ -228,7 +240,8 @@ export const ManualOrderDeliverySection: React.FC<ManualOrderDeliverySectionProp
           <Label htmlFor="manual-time">配送／取貨時間</Label>
           <select
             id="manual-time"
-            className={selectClass}
+            aria-describedby={isLow('preferredTime') ? 'manual-preferredTime-low' : undefined}
+            className={selectClass + lowClass('preferredTime')}
             value={fields.preferredTime}
             onChange={(event) => onChangeField('preferredTime', event.target.value as ManualOrderFields['preferredTime'])}
           >
@@ -236,6 +249,7 @@ export const ManualOrderDeliverySection: React.FC<ManualOrderDeliverySectionProp
             <option>上午</option>
             <option>下午</option>
           </select>
+          {lowHint('preferredTime')}
         </div>
         {fields.deliveryMethod === '宅配到府' && (
           <>
@@ -286,9 +300,9 @@ export const ManualOrderDeliverySection: React.FC<ManualOrderDeliverySectionProp
             <div className="flex gap-2">
               <Input
                 id="manual-store-search"
-                aria-describedby="manual-store-help"
+                aria-describedby={isLow('storeName') ? 'manual-store-help manual-storeName-low' : 'manual-store-help'}
                 placeholder="輸入門市名稱、地址或六碼店號"
-                className="h-11 text-base"
+                className={`h-11 text-base${lowClass('storeName')}`}
                 value={storeQuery}
                 onChange={(event) => onStoreQueryChange(event.target.value)}
               />
@@ -305,6 +319,7 @@ export const ManualOrderDeliverySection: React.FC<ManualOrderDeliverySectionProp
             <p id="manual-store-help" className="text-sm leading-relaxed text-muted-foreground">
               搜尋後請點選一筆結果，將門市資料帶入訂單。
             </p>
+            {lowHint('storeName')}
             {storeError && (
               <p role="alert" className="text-sm text-destructive">
                 {storeError}
@@ -348,8 +363,8 @@ export const ManualOrderDeliverySection: React.FC<ManualOrderDeliverySectionProp
           <Label htmlFor="manual-payment">付款方式與收款狀態</Label>
           <select
             id="manual-payment"
-            aria-describedby="manual-payment-help"
-            className={selectClass}
+            aria-describedby={isLow('paymentMethod') ? 'manual-payment-help manual-paymentMethod-low' : 'manual-payment-help'}
+            className={selectClass + lowClass('paymentMethod')}
             value={paymentChoice}
             onChange={(event) => onChoosePayment(event.target.value as PaymentChoice)}
           >
@@ -361,6 +376,7 @@ export const ManualOrderDeliverySection: React.FC<ManualOrderDeliverySectionProp
           <p id="manual-payment-help" className="text-sm leading-relaxed text-muted-foreground">
             請依實際收款情況選擇；已收到轉帳款項時，請選「銀行轉帳＋已收費」。
           </p>
+          {lowHint('paymentMethod')}
           {paymentChoice === 'bank-paid' && (
             <p className="text-sm text-muted-foreground">建立後會記錄付款方式「銀行轉帳」、款項狀態「已收費」。</p>
           )}
