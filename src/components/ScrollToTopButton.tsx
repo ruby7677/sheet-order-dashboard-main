@@ -66,7 +66,7 @@ const ScrollToTopButton: React.FC<ScrollToTopButtonProps> = ({
         "bg-primary hover:bg-primary/90 text-primary-foreground",
         "transition-all duration-200 ease-out",
         "hover:shadow-xl active:scale-95",
-        "border-2 border-white-20",
+        "border-2 border-white/20",
         "backdrop-blur-sm",
         className
       )}

@@ -1,28 +1,14 @@
-import React from 'react';
 import { ThemeProvider } from 'next-themes';
 import AdminRoutes from './routes/adminRoutes';
 import { Toaster } from "@/components/ui/toaster";
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
-import { AuthProvider, useAuth } from "./components/AuthProvider";
+import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { AuthProvider } from "./components/AuthProvider";
 import ErrorBoundary from "./components/ErrorBoundary";
+import ProtectedRoute from "./components/ProtectedRoute";
 import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
 
 const isStaging = import.meta.env.VITE_ENVIRONMENT === 'staging';
-
-// 創建受保護的路由組件
-const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
-  const { isAuthenticated, isLoading } = useAuth();
-  const location = useLocation();
-  
-  if (isLoading) {
-    return <div className="min-h-screen flex items-center justify-center">載入中...</div>;
-  }
-  
-  return isAuthenticated ? <>{children}</> : (
-    <Navigate to="/admin" replace state={{ from: location }} />
-  );
-};
 
 const App = () => (
   <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
