@@ -352,7 +352,7 @@ const ProductManagementPage: React.FC = () => {
                       <TableRow>
                         <TableHead className="w-16 whitespace-nowrap">排序</TableHead>
                         <TableHead className="w-32 whitespace-nowrap">商品ID</TableHead>
-                        <TableHead className="sticky left-0 z-10 bg-card whitespace-nowrap">商品名稱</TableHead>
+                        <TableHead className="whitespace-nowrap">商品名稱</TableHead>
                         <TableHead className="w-28 whitespace-nowrap">價格</TableHead>
                         <TableHead className="w-16 whitespace-nowrap">單位</TableHead>
                         <TableHead className="w-40 whitespace-nowrap">庫存狀態</TableHead>
@@ -367,7 +367,7 @@ const ProductManagementPage: React.FC = () => {
                         <TableRow key={product.id}>
                           <TableCell className="whitespace-nowrap tabular-nums">{product.sort_order}</TableCell>
                           <TableCell className="whitespace-nowrap font-mono text-sm">{product.product_id}</TableCell>
-                          <TableCell className="sticky left-0 z-10 bg-card font-medium whitespace-nowrap">
+                          <TableCell className="font-medium whitespace-nowrap">
                             {product.name}
                           </TableCell>
                           <TableCell className="whitespace-nowrap tabular-nums">NT$ {product.price}</TableCell>
