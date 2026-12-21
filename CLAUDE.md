@@ -16,7 +16,7 @@
 ## 分派流程
 
 門檻、角色與標準流程見 [AGENTS.md](AGENTS.md)「分派流程」。本專案規定於 Claude Code CLI 中經 Cospan（agy）派給 Gemini：
-- `explorer` 使用本機子代理；修改程式碼優先經 Cospan（agy）派給 `fixer-gemini`（雙件獨立修補或 Gemini 忙碌時改用本機 `fixer` 子代理）；審查優先經 Cospan（agy）派給 `checker`（Cospan／agy 無法使用時改用本機 `checker` 子代理）。
+- `explorer` 使用全域子代理；修改程式碼優先經 Cospan（agy）派給 `fixer-gemini`（雙件獨立修補或 Gemini 忙碌時改用全域 `fixer` 子代理）；審查優先經 Cospan（agy）派給 `checker`（Cospan／agy 無法使用時改用全域 `checker` 子代理）。
 - 呼叫方式、角色對應模型、權限與成敗判斷統一見全域技能 `~/.claude/skills/agy-dispatch/SKILL.md`（不於此檔重複硬寫模型名）。
 - 派工時 `cwd` 給本倉庫的絕對路徑（sandbox 只能讀這個倉庫的檔案）。
 - checker 提示附 `git diff`、`npm run type-check`、`npm run lint` 與 vitest 結果（本機依 `AGENTS.md` 的 SWC 暫存設定檔執行，測完刪除）。

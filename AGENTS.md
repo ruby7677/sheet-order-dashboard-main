@@ -35,13 +35,14 @@
 
 | 條件 | 角色 | Claude Code CLI | Antigravity CLI |
 |---|---|---|---|
-| 搜尋未知位置，或涉及超過 3 個檔案 | explorer | `explorer` 子代理（Haiku；機械任務傳 `effort: low`） | 主會話（只讀探查）或依 `agent-commander` 委派 |
-| 修改程式碼（優先） | fixer-gemini | 經 Cospan（agy）呼叫 Gemini 改檔（見 [CLAUDE.md](CLAUDE.md)「分派流程」） | 依 `agent-commander` 設定（開啟時由主會話規劃／審查並委派；關閉時主會話依同流程執行） |
+| 搜尋未知位置，或涉及超過 3 個檔案 | explorer | `explorer` 子代理（Haiku；機械任務傳 `effort: low`） | 主會話依同流程執行（只讀探查） |
+| 修改程式碼（優先） | fixer-gemini | 經 Cospan（agy）呼叫 Gemini 改檔（見 [CLAUDE.md](CLAUDE.md)「分派流程」） | 主會話依同流程執行 |
 | 修改程式碼（備援：同時有兩件獨立修補，或 fixer-gemini 忙碌） | fixer-claude | `fixer` 子代理（Sonnet） | 同上 |
 | 修補完成後 | checker | 經 Cospan（agy）交給 Gemini 審查；不可用時改用 `checker` 子代理 | 主會話審查 diff 並核對驗證結果 |
 
 - 例外：單一檔案、已知位置、5 行內的修改，主會話自己處理；純指令文件修改不需分派。
 - 沒有可分派對象時，主會話依同一標準流程自己完成每一步，不可省略審查步驟。
+- 子代理沿用全域 `~/.claude/agents/` 定義，禁止呼叫 Cospan／agy 或轉派其他代理。
 
 標準流程：
 1. explorer：盤點相關程式碼，回傳只含結論的精簡摘要，每項附 `檔案:行號`。
@@ -53,6 +54,7 @@
 
 ## 資料與安全邊界
 
+- **Cloudflare Workers 審查**：確認 CORS 僅允許白名單內的 Origin，Worker 綁定僅授予必要權限，回應與日誌不得洩漏 Secret；D1／SQL 查詢須以參數綁定外部輸入，不得直接拼接。
 - `.env`、`.env.*`（`.env.example` 除外）、`.dev.vars*`、`service-account-key*.json` 與私鑰檔皆含敏感資料，不得讀取其內容或提交入版控。
 - `CLAUDE.local.md` 與 `.claude/settings.local.json` 屬本機覆蓋設定，已列於 `.gitignore`，不提交入版控。
 - 單檔維持在 500 行以內；修改前先閱讀呼叫端與對應測試。
