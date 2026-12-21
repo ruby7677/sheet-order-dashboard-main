@@ -125,8 +125,8 @@ const DeliveryDateSettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-dvh bg-background text-foreground">
-      <div className="mx-auto w-full max-w-7xl px-3 py-4 sm:px-4">
+    <div className="bg-background text-foreground">
+      <div className="mx-auto w-full max-w-7xl py-1 sm:py-2">
         {/* 標題 */}
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">

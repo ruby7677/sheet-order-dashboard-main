@@ -18,9 +18,13 @@ const ScrollToTopButton: React.FC<ScrollToTopButtonProps> = ({
 
   useEffect(() => {
     const toggleVisibility = () => {
-      // 計算滾動百分比
+      // 計算滾動百分比（避免無捲動高度時產生 NaN）
       const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
       const documentHeight = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+      if (documentHeight <= 0) {
+        setIsVisible(false);
+        return;
+      }
       const scrollPercentage = (scrollTop / documentHeight) * 100;
 
       // 當滾動超過閾值時顯示按鈕
@@ -28,7 +32,7 @@ const ScrollToTopButton: React.FC<ScrollToTopButtonProps> = ({
     };
 
     // 添加滾動事件監聽器
-    window.addEventListener('scroll', toggleVisibility);
+    window.addEventListener('scroll', toggleVisibility, { passive: true });
 
     // 初始檢查
     toggleVisibility();
@@ -55,10 +59,10 @@ const ScrollToTopButton: React.FC<ScrollToTopButtonProps> = ({
       onClick={scrollToTop}
       size="icon"
       className={cn(
-        "fixed bottom-6 right-6 z-50 h-12 w-12 rounded-full shadow-lg",
+        "fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-30 h-11 w-11 rounded-full shadow-lg md:bottom-6 md:right-6 md:h-12 md:w-12",
         "bg-primary hover:bg-primary/90 text-primary-foreground",
-        "transition-all duration-300 ease-in-out",
-        "hover:scale-110 hover:shadow-xl",
+        "transition-all duration-200 ease-out",
+        "hover:shadow-xl active:scale-95",
         "border-2 border-white-20",
         "backdrop-blur-sm",
         className

@@ -2,17 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ModernSidebar from '../ModernSidebar';
 
-const { mockLogout, scrollMock } = vi.hoisted(() => ({ mockLogout: vi.fn(), scrollMock: { isVisible: true, isScrolledPastTop: false } }));
+const { mockLogout } = vi.hoisted(() => ({ mockLogout: vi.fn() }));
 
 vi.mock('@/components/AuthProvider', () => ({
   useAuth: () => ({
     user: { email: 'sidebar-test@example.invalid' },
     logout: mockLogout,
   }),
-}));
-
-vi.mock('@/hooks/useScrollAwareMenu', () => ({
-  default: () => ({ isVisible: scrollMock.isVisible, isScrolledPastTop: scrollMock.isScrolledPastTop }),
 }));
 
 const defaultProps = {
@@ -24,8 +20,6 @@ const defaultProps = {
 
 beforeEach(() => {
   mockLogout.mockClear();
-  scrollMock.isVisible = true;
-  scrollMock.isScrolledPastTop = false;
   window.localStorage.clear();
   defaultProps.onPageModeChange.mockClear();
 });
@@ -46,6 +40,75 @@ describe('ModernSidebar', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '登出管理後台' }));
     expect(mockLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it('groups navigation items into 日常作業 and 店務設定', () => {
+    render(<ModernSidebar {...defaultProps} />);
+
+    const nav = screen.getByRole('navigation', { name: '主選單' });
+    expect(within(nav).getByText('日常作業')).toBeTruthy();
+    expect(within(nav).getByText('店務設定')).toBeTruthy();
+
+    const dailySection = within(nav).getByText('日常作業').parentElement as HTMLElement;
+    for (const label of ['訂單管理', '手抄單', '待辦對帳', '客戶資料']) {
+      expect(within(dailySection).getByText(label)).toBeTruthy();
+    }
+
+    const settingsSection = within(nav).getByText('店務設定').parentElement as HTMLElement;
+    for (const label of ['商品設定', '到貨日期設定', '7-11 門市']) {
+      expect(within(settingsSection).getByText(label)).toBeTruthy();
+    }
+  });
+
+  it('keeps the fixed mobile trigger always focusable without auto-hide and renders a single title in drawer', async () => {
+    render(<ModernSidebar {...defaultProps} />);
+
+    const trigger = screen.getByRole('button', { name: '開啟選單' });
+    expect(trigger.hasAttribute('tabindex')).toBe(false);
+    expect(trigger.hasAttribute('aria-hidden')).toBe(false);
+    expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.className).not.toContain('opacity-0');
+    expect(trigger.className).not.toContain('-translate-y-full');
+
+    fireEvent.click(trigger);
+    const mobileDialog = await screen.findByRole('dialog');
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+    // 抽屜採單一可見標題，不重複顯示獨立「選單」標題
+    expect(within(mobileDialog).getAllByText('蘿蔔糕訂單系統')).toHaveLength(1);
+    expect(within(mobileDialog).queryByText('選單')).toBeNull();
+    expect(within(mobileDialog).getByText('日常作業')).toBeTruthy();
+    expect(within(mobileDialog).getByText('店務設定')).toBeTruthy();
+  });
+
+  it('hides the built-in mobile trigger when hideMobileTrigger is true and respects controlled mobileOpen', async () => {
+    const onMobileOpenChange = vi.fn();
+    const { rerender } = render(
+      <ModernSidebar
+        {...defaultProps}
+        hideMobileTrigger
+        mobileOpen={false}
+        onMobileOpenChange={onMobileOpenChange}
+      />
+    );
+
+    expect(screen.queryByRole('button', { name: '開啟選單' })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    rerender(
+      <ModernSidebar
+        {...defaultProps}
+        hideMobileTrigger
+        mobileOpen
+        onMobileOpenChange={onMobileOpenChange}
+      />
+    );
+
+    const mobileDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(mobileDialog).getByRole('button', { name: /商品設定/ }));
+    expect(defaultProps.onPageModeChange).toHaveBeenCalledWith('products');
+    expect(onMobileOpenChange).toHaveBeenCalledWith(false);
   });
 
   it('wraps menu labels around non-shrinking counters and shows them in mobile sheet when desktop is collapsed', async () => {
@@ -171,47 +234,5 @@ describe('ModernSidebar', () => {
     expect(screen.getByRole('button', { name: '收合側邊欄' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '收合側邊欄' }));
     expect(screen.getByRole('button', { name: '展開側邊欄' })).toBeTruthy();
-  });
-
-  it('keeps the mobile menu button focusable while visible and removes it from tab order when hidden', () => {
-    const { rerender } = render(<ModernSidebar {...defaultProps} />);
-    let trigger = screen.getByRole('button', { name: '開啟選單' });
-    expect(trigger.hasAttribute('tabindex')).toBe(false);
-    expect(trigger.hasAttribute('aria-hidden')).toBe(false);
-    expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
-    expect(trigger.hasAttribute('aria-controls')).toBe(false);
-
-    scrollMock.isVisible = false;
-    rerender(<ModernSidebar {...defaultProps} />);
-    trigger = screen.getByLabelText('開啟選單');
-    expect(trigger.getAttribute('tabindex')).toBe('-1');
-    expect(trigger.getAttribute('aria-hidden')).toBe('true');
-    expect(trigger.getAttribute('aria-expanded')).toBe('false');
-  });
-
-  it('uses only class names (no inline transform) for the mobile menu button visibility', () => {
-    const { rerender } = render(<ModernSidebar {...defaultProps} />);
-    let trigger = screen.getByRole('button', { name: '開啟選單' });
-    expect(trigger.getAttribute('style') ?? '').not.toContain('transform');
-    expect(trigger.className).toContain('translate-y-0');
-    expect(trigger.className).toContain('opacity-100');
-
-    scrollMock.isVisible = false;
-    rerender(<ModernSidebar {...defaultProps} />);
-    trigger = screen.getByLabelText('開啟選單');
-    expect(trigger.getAttribute('style') ?? '').not.toContain('transform');
-    expect(trigger.className).toContain('-translate-y-full');
-    expect(trigger.className).toContain('scale-90');
-    expect(trigger.className).toContain('opacity-0');
-    expect(trigger.className).not.toContain('hover:scale-105');
-  });
-
-  it('switches the mobile menu button variant based on the hook scrolled state', () => {
-    const { rerender } = render(<ModernSidebar {...defaultProps} />);
-    expect(screen.getByRole('button', { name: '開啟選單' }).className).toContain('bg-background/80');
-
-    scrollMock.isScrolledPastTop = true;
-    rerender(<ModernSidebar {...defaultProps} />);
-    expect(screen.getByRole('button', { name: '開啟選單' }).className).toContain('bg-primary/90');
   });
 });

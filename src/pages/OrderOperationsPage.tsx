@@ -203,7 +203,7 @@ function SectionProgress<T>({
           <p role="status">{label}載入中…</p>
         ) : null}
         {section.status === 'loading' && page && <p role="status">重新讀取中，仍顯示上次成功資料。</p>}
-        {section.status === 'error' && <p role="alert" className="text-red-600">{listFailureText(section, label)}</p>}
+        {section.status === 'error' && <p role="alert" className="text-destructive">{listFailureText(section, label)}</p>}
         {section.loadingMore && <p role="status">正在載入更多…</p>}
         {section.status === 'error' && (section.errorKind === 'expired' || section.errorKind === 'invalid') && (
           <Button
@@ -329,7 +329,7 @@ export default function OrderOperationsPage() {
     && customerSyncPending === 0 && stockConfirmationPending === 0 && missingPrimary === 0;
 
   return (
-    <section className="space-y-6 p-4 pt-20 lg:pt-4">
+    <section className="mx-auto max-w-7xl space-y-6 py-1 sm:py-2">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-xl font-semibold sm:text-2xl">待辦對帳與操作紀錄</h1>
         <Button className="self-start sm:self-auto" onClick={() => void load()} disabled={busy}>
@@ -382,7 +382,7 @@ export default function OrderOperationsPage() {
         )}
       </section>
 
-      {actionError && <p role="alert" className="text-red-600">操作失敗：{actionError}</p>}
+      {actionError && <p role="alert" className="text-destructive">操作失敗：{actionError}</p>}
       <p>結果不明時不會自動補寫或重寄。請先核對 Sheet；備註仍可直接在 Sheet 修改。操作紀錄與稽核資料不會自動刪除，本頁僅顯示近 21 天操作紀錄，清單達安全讀取上限時會提示。</p>
 
       <section aria-labelledby="management-title" className="space-y-2">

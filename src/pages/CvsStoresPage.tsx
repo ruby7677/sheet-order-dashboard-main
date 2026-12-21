@@ -78,8 +78,8 @@ const CvsStoresPage: React.FC = () => {
   }, [loadAll]);
 
   return (
-    <div className="min-h-dvh bg-background text-foreground">
-      <div className="mx-auto w-full max-w-7xl px-3 py-4 sm:px-4">
+    <div className="bg-background text-foreground">
+      <div className="mx-auto w-full max-w-7xl py-1 sm:py-2">
         <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground">
@@ -113,9 +113,9 @@ const CvsStoresPage: React.FC = () => {
                 {syncStatus && !syncStatus.ok ? (
                   <AlertCircle className="h-5 w-5 text-destructive" />
                 ) : syncStatus?.externally_modified ? (
-                  <AlertTriangle className="h-5 w-5 text-amber-600" />
+                  <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400" />
                 ) : (
-                  <CheckCircle2 className="h-5 w-5 text-green-600" />
+                  <CheckCircle2 className="h-5 w-5 text-green-600 dark:text-emerald-400" />
                 )}
                 目前本站使用中的資料
               </CardTitle>
@@ -165,7 +165,7 @@ const CvsStoresPage: React.FC = () => {
               {syncStatus && syncStatus.ok && syncStatus.externally_modified && (
                 <Alert
                   role="status"
-                  className="border-amber-400 bg-amber-50 text-amber-950 [&>svg]:text-amber-700"
+                  className="border-amber-400 bg-amber-50 text-amber-950 [&>svg]:text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-100 dark:[&>svg]:text-amber-400"
                 >
                   <AlertTriangle className="h-4 w-4" />
                   <AlertTitle>偵測到外部異動</AlertTitle>
@@ -194,7 +194,7 @@ const CvsStoresPage: React.FC = () => {
               {syncStatus?.auto_result && !AUTO_OK_CODES.includes(syncStatus.auto_result.code) && (
                 <Alert
                   role="alert"
-                  className="border-amber-400 bg-amber-50 text-amber-950 [&>svg]:text-amber-700"
+                  className="border-amber-400 bg-amber-50 text-amber-950 [&>svg]:text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-100 dark:[&>svg]:text-amber-400"
                 >
                   <AlertTriangle className="h-4 w-4" />
                   <AlertDescription>
