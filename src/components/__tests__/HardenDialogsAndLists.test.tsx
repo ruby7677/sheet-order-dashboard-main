@@ -19,6 +19,7 @@ import DuplicateOrdersDialog from '../DuplicateOrdersDialog';
 import CustomerFilters, { type CustomerFiltersRef } from '../CustomerFilters';
 import OrderListTable from '../OrderListTable';
 import CustomerList from '../CustomerList';
+import { ReconcileReasonDialog } from '../ReconcileReasonDialog';
 
 const makeOrder = (id: string, orderNumber: string, deliveryMethod: string): Order => ({
   id, orderNumber,
@@ -169,5 +170,30 @@ describe('CustomerList', () => {
 
     fireEvent.keyDown(screen.getByRole('row', { name: '查看客戶 客戶 1 詳情' }), { key: 'Enter' });
     expect(onCustomerClick).toHaveBeenCalledWith(customers[0]);
+  });
+});
+
+describe('ReconcileReasonDialog', () => {
+  it('shows inline validation error for fewer than 3 chars and submits trimmed reason when valid', () => {
+    const onSubmit = vi.fn();
+    render(
+      <ReconcileReasonDialog
+        open
+        actionLabel="核對已寫入並完成"
+        orderId="ord-999"
+        onCancel={vi.fn()}
+        onSubmit={onSubmit}
+      />
+    );
+
+    const textarea = screen.getByLabelText('核對依據與原因（至少 3 個字）');
+    fireEvent.change(textarea, { target: { value: 'ok' } });
+    fireEvent.click(screen.getByRole('button', { name: '確認送出' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('至少輸入 3 個字');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(textarea, { target: { value: '  已核對表單欄位無誤  ' } });
+    fireEvent.click(screen.getByRole('button', { name: '確認送出' }));
+    expect(onSubmit).toHaveBeenCalledWith('已核對表單欄位無誤');
   });
 });

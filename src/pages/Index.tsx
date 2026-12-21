@@ -22,8 +22,8 @@ import {
   OrderActiveFilterChips,
   OrderCopilotQuickBar,
   OrderMobileMoreMenu,
-  countActiveOrderFilters,
 } from '@/components/OrderCopilotBar';
+import { countActiveOrderFilters } from '@/utils/orderFilterUtils';
 import { type PageMode } from '@/components/ModernSidebar';
 import DuplicateOrdersDialog from '@/components/DuplicateOrdersDialog';
 import { Order, PaymentStatus, OrderItem } from '@/types/order';

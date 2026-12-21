@@ -63,7 +63,7 @@ export const ProcessImagesSection: React.FC = () => {
           <CardTitle className="text-lg">首頁工藝照片（傳統工藝，匠心製作）</CardTitle>
           <CardDescription>上傳後會立即替換首頁四格照片，自動轉為 WebP 格式。</CardDescription>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void loadSlots()} disabled={loading}>
+        <Button variant="outline" size="sm" className="h-11 sm:h-9" onClick={() => void loadSlots()} disabled={loading}>
           <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
           重新載入
         </Button>
@@ -82,6 +82,8 @@ export const ProcessImagesSection: React.FC = () => {
                       <img
                         src={`${item.url}?v=${encodeURIComponent(version)}`}
                         alt={item.title}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover"
                       />
                     </div>
@@ -105,7 +107,7 @@ export const ProcessImagesSection: React.FC = () => {
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="w-full"
+                      className="h-11 w-full sm:h-9"
                       disabled={uploadingSlot === item.slot}
                       onClick={() => fileInputs.current[item.slot]?.click()}
                     >

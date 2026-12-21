@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -21,20 +21,8 @@ import {
 } from 'lucide-react';
 import { FilterCriteria } from '@/types/filters';
 import { getDeliveryPeriodRange } from '@/utils/deliveryPeriod';
+import { countActiveOrderFilters, isMeaningfulFilterValue } from '@/utils/orderFilterUtils';
 import { cn } from '@/lib/utils';
-
-const isMeaningful = (value: string | undefined, allLabel: string) =>
-  Boolean(value && value !== '' && value !== allLabel);
-
-export const countActiveOrderFilters = (filters: FilterCriteria): number => {
-  let count = 0;
-  if (isMeaningful(filters.status, '所有狀態')) count += 1;
-  if (isMeaningful(filters.deliveryMethod, '所有配送方式')) count += 1;
-  if (isMeaningful(filters.paymentStatus, '所有付款狀態')) count += 1;
-  if (filters.dateRange?.startDate || filters.dateRange?.endDate) count += 1;
-  if (filters.search && filters.search.trim() !== '') count += 1;
-  return count;
-};
 
 interface OrderCopilotQuickBarProps {
   filters: FilterCriteria;
@@ -51,10 +39,32 @@ export const OrderCopilotQuickBar: React.FC<OrderCopilotQuickBarProps> = ({
   onResetAll,
 }) => {
   const [searchInput, setSearchInput] = useState(filters.search || '');
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setSearchInput(filters.search || '');
   }, [filters.search]);
+
+  // 鍵盤快捷鍵：按 / 快速聚焦搜尋框（焦點已在輸入控制項內時不干擾）
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const currentPeriod = getDeliveryPeriodRange(new Date(), 'current');
   const isCurrentPeriod =
@@ -82,9 +92,10 @@ export const OrderCopilotQuickBar: React.FC<OrderCopilotQuickBarProps> = ({
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
+            ref={searchInputRef}
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="快搜訂單編號、姓名或電話"
+            placeholder="快搜訂單編號、姓名或電話（按 / 聚焦）"
             aria-label="快速搜尋訂單"
             className="h-11 pl-9 pr-10 text-base sm:h-9 sm:text-sm"
           />
@@ -182,21 +193,21 @@ export const OrderActiveFilterChips: React.FC<OrderActiveFilterChipsProps> = ({
 }) => {
   const chips: Array<{ key: string; label: string; onClear: () => void }> = [];
 
-  if (isMeaningful(filters.status, '所有狀態')) {
+  if (isMeaningfulFilterValue(filters.status, '所有狀態')) {
     chips.push({
       key: 'status',
       label: `狀態：${filters.status}`,
       onClear: () => onUpdateFilters({ status: '所有狀態' }),
     });
   }
-  if (isMeaningful(filters.deliveryMethod, '所有配送方式')) {
+  if (isMeaningfulFilterValue(filters.deliveryMethod, '所有配送方式')) {
     chips.push({
       key: 'delivery',
       label: `配送：${filters.deliveryMethod}`,
       onClear: () => onUpdateFilters({ deliveryMethod: '所有配送方式' }),
     });
   }
-  if (isMeaningful(filters.paymentStatus, '所有付款狀態')) {
+  if (isMeaningfulFilterValue(filters.paymentStatus, '所有付款狀態')) {
     chips.push({
       key: 'payment',
       label: `款項：${filters.paymentStatus}`,

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { ReconcileReasonDialog } from '@/components/ReconcileReasonDialog';
 import { clearResolvedOperation } from '@/services/orderMutations';
 import {
   loadOperationsPage,
@@ -248,6 +249,12 @@ export default function OrderOperationsPage() {
   const auditList = useOperationsSection('/api/orders/audit', auditIdentity);
   const [actionError, setActionError] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<{
+    url: string;
+    body: Record<string, string>;
+    orderId: string;
+    label: string;
+  } | null>(null);
   const [clockNow, setClockNow] = useState(() => Date.now());
   const management = managementList.page?.rows ?? [];
   const checkouts = checkoutList.page?.rows ?? [];
@@ -269,9 +276,14 @@ export default function OrderOperationsPage() {
     void load();
   }, [load]);
 
-  const act = async (url: string, body: Record<string, string>, orderId: string) => {
-    const reason = window.prompt('請填寫核對依據與原因（至少三個字）');
-    if (!reason || reason.trim().length < 3) return;
+  const requestAction = (url: string, body: Record<string, string>, orderId: string, label: string) => {
+    setActionError('');
+    setPendingAction({ url, body, orderId, label });
+  };
+
+  const executeAction = async (reason: string) => {
+    if (!pendingAction) return;
+    const { url, body, orderId } = pendingAction;
 
     setActionBusy(true);
     setActionError('');
@@ -284,11 +296,13 @@ export default function OrderOperationsPage() {
       });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.message || '結果仍待核對');
+      setPendingAction(null);
       clearResolvedOperation(orderId);
       window.dispatchEvent(new Event('orders:reload'));
       await load();
     } catch (error) {
       setActionError(error instanceof Error ? error.message : '結果尚待確認');
+      setPendingAction(null);
     } finally {
       setActionBusy(false);
     }
@@ -342,7 +356,7 @@ export default function OrderOperationsPage() {
         aria-live="polite"
         role="status"
         data-testid="operations-alert-summary"
-        className="space-y-1 rounded border p-3"
+        className="space-y-1.5 rounded-lg border border-border bg-card p-4 text-sm shadow-xs"
       >
         <h2 className="font-semibold">後台提醒</h2>
         <p>超過 30 分鐘為操作提醒，不代表履約時限。</p>
@@ -391,14 +405,14 @@ export default function OrderOperationsPage() {
           <p>目前沒有待確認的管理操作。</p>
         )}
         {management.map((item) => (
-          <article key={item.id} className="my-2 space-y-2 rounded border p-3">
-            <p>{labels[item.kind] || item.kind}｜{when(item.created_at)}｜{item.actor}</p>
-            <p>訂單識別：{item.order_id}</p>
-            <div className="flex flex-wrap gap-2">
-              <Button disabled={busy} onClick={() => void act('/api/orders/reconcile', { operation_id: item.id, action: 'confirm' }, item.order_id)}>
+          <article key={item.id} className="my-2 space-y-2 rounded-lg border border-border bg-card p-4 text-sm shadow-xs">
+            <p className="font-medium text-foreground">{labels[item.kind] || item.kind}｜{when(item.created_at)}｜{item.actor}</p>
+            <p className="font-mono text-xs text-muted-foreground break-all">訂單識別：{item.order_id}</p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Button className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/orders/reconcile', { operation_id: item.id, action: 'confirm' }, item.order_id, '核對已寫入並完成')}>
                 核對已寫入並完成
               </Button>
-              <Button variant="outline" disabled={busy} onClick={() => void act('/api/orders/reconcile', { operation_id: item.id, action: 'abandon' }, item.order_id)}>
+              <Button variant="outline" className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/orders/reconcile', { operation_id: item.id, action: 'abandon' }, item.order_id, '核對未寫入並撤回')}>
                 核對未寫入並撤回
               </Button>
             </div>
@@ -419,13 +433,13 @@ export default function OrderOperationsPage() {
           <p>目前沒有下單或通知待辦。</p>
         )}
         {checkouts.map((item) => (
-          <article key={item.order_id} className="my-2 space-y-2 rounded border p-3">
-            <p>{item.customer_name}｜電話末四碼 {item.phone_tail}｜{when(item.created_at)}</p>
-            <p>訂單識別：{item.order_id}</p>
+          <article key={item.order_id} className="my-2 space-y-2 rounded-lg border border-border bg-card p-4 text-sm shadow-xs">
+            <p className="font-medium text-foreground">{item.customer_name}｜電話末四碼 {item.phone_tail}｜{when(item.created_at)}</p>
+            <p className="font-mono text-xs text-muted-foreground break-all">訂單識別：{item.order_id}</p>
             {!item.primary_present ? (
-              <p>主表無可確認的對應紀錄，可能曾由舊後台刪除；不會自動重建或回補。</p>
+              <p className="text-muted-foreground">主表無可確認的對應紀錄，可能曾由舊後台刪除；不會自動重建或回補。</p>
             ) : (
-              <p>
+              <p className="text-muted-foreground">
                 {item.customer_pending ? '客戶同步待核對。' : ''}
                 {item.stock_pending ? '庫存確認待核對。' : ''}
                 {item.sms_state === 'budget_skipped'
@@ -437,33 +451,33 @@ export default function OrderOperationsPage() {
                       : ''}
               </p>
             )}
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 pt-1">
               {!item.primary_present && item.phase === 'order_written' ? (
-                <Button variant="outline" disabled={busy} onClick={() => void act('/api/checkouts/reconcile', { order_id: item.order_id, action: 'close_missing_primary' }, item.order_id)}>
+                <Button variant="outline" className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/checkouts/reconcile', { order_id: item.order_id, action: 'close_missing_primary' }, item.order_id, '核對舊紀錄並結案')}>
                   核對舊紀錄並結案
                 </Button>
               ) : item.primary_present ? (
                 <>
-                  <Button disabled={busy} onClick={() => void act('/api/checkouts/reconcile', { order_id: item.order_id, action: 'confirm_existing' }, item.order_id)}>
+                  <Button className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/checkouts/reconcile', { order_id: item.order_id, action: 'confirm_existing' }, item.order_id, '確認既有寫入')}>
                     確認既有寫入
                   </Button>
                   {item.customer_pending && (
-                    <Button disabled={busy} onClick={() => void act('/api/checkouts/reconcile', { order_id: item.order_id, action: 'retry_customer' }, item.order_id)}>
+                    <Button variant="secondary" className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/checkouts/reconcile', { order_id: item.order_id, action: 'retry_customer' }, item.order_id, '核對客戶同步後重試')}>
                       核對客戶同步後重試
                     </Button>
                   )}
                   {item.stock_pending && (
-                    <Button disabled={busy} onClick={() => void act('/api/checkouts/reconcile', { order_id: item.order_id, action: 'confirm_stock' }, item.order_id)}>
+                    <Button variant="secondary" className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/checkouts/reconcile', { order_id: item.order_id, action: 'confirm_stock' }, item.order_id, '完成庫存確認')}>
                       完成庫存確認
                     </Button>
                   )}
                   {item.sms_state === 'budget_skipped' && (
-                    <Button disabled={busy} onClick={() => void act('/api/checkouts/reconcile', { order_id: item.order_id, action: 'retry_budget_sms' }, item.order_id)}>
+                    <Button variant="secondary" className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/checkouts/reconcile', { order_id: item.order_id, action: 'retry_budget_sms' }, item.order_id, '額度允許後送出簡訊')}>
                       額度允許後送出簡訊
                     </Button>
                   )}
                   {item.phase === 'order_written' && ['uncertain', 'attempting', 'not_attempted', 'skipped'].includes(item.sms_state) && (
-                    <Button variant="outline" disabled={busy} onClick={() => void act('/api/checkouts/reconcile', { order_id: item.order_id, action: 'close_sms_unresolved' }, item.order_id)}>
+                    <Button variant="outline" className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/checkouts/reconcile', { order_id: item.order_id, action: 'close_sms_unresolved' }, item.order_id, '已核對簡訊紀錄並結案')}>
                       已核對簡訊紀錄並結案
                     </Button>
                   )}
@@ -487,11 +501,11 @@ export default function OrderOperationsPage() {
           <p>目前沒有操作紀錄。</p>
         )}
         {audit.map((item) => (
-          <article key={item.id} className="my-2 rounded border p-3">
-            <p>{when(item.created_at)}｜{item.actor}｜{labels[item.kind] || item.kind}｜{item.phase === 'completed' ? '完成' : item.phase === 'rejected' ? '撤回' : '待核對'}</p>
-            <p>原值：{fieldText(item.before_fields, true)}</p>
-            <p>新值：{fieldText(item.after_fields)}</p>
-            {item.resolution_reason && <p>原因：{item.resolution_reason}｜核對者：{item.resolved_by}</p>}
+          <article key={item.id} className="my-2 space-y-1 rounded-lg border border-border bg-card p-4 text-sm shadow-xs">
+            <p className="font-medium text-foreground">{when(item.created_at)}｜{item.actor}｜{labels[item.kind] || item.kind}｜{item.phase === 'completed' ? '完成' : item.phase === 'rejected' ? '撤回' : '待核對'}</p>
+            <p className="text-muted-foreground">原值：{fieldText(item.before_fields, true)}</p>
+            <p className="text-foreground">新值：{fieldText(item.after_fields)}</p>
+            {item.resolution_reason && <p className="text-xs text-muted-foreground">原因：{item.resolution_reason}｜核對者：{item.resolved_by}</p>}
           </article>
         ))}
         <SectionProgress
@@ -502,6 +516,15 @@ export default function OrderOperationsPage() {
           disabled={actionBusy}
         />
       </section>
+
+      <ReconcileReasonDialog
+        open={Boolean(pendingAction)}
+        actionLabel={pendingAction?.label || ''}
+        orderId={pendingAction?.orderId || ''}
+        busy={actionBusy}
+        onCancel={() => setPendingAction(null)}
+        onSubmit={(reason) => void executeAction(reason)}
+      />
     </section>
   );
 }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import AdminPageShell, { PAGE_TITLES } from '../AdminPageShell';
+import AdminPageShell from '../AdminPageShell';
+import { PAGE_TITLES } from '@/lib/adminNav';
 
 vi.mock('@/components/AuthProvider', () => ({
   useAuth: () => ({
