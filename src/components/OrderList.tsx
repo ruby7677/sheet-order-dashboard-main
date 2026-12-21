@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Button } from "@/components/ui/button";
 import BatchDeleteConfirmDialog from './BatchDeleteConfirmDialog';
 import { fetchOrders, deleteOrder, batchUpdateOrderStatus, batchUpdateOrderPaymentStatus, batchDeleteOrders, clearOrderCache, type BatchDeleteProgress } from '@/services/orderService';
 import { Order, OrderItem } from '@/types/order';
@@ -415,7 +414,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
           訂單資料載入失敗，以下保留上次成功資料：{loadError}
         </p>
       )}
-      {/* 批次操作區塊 - 優化設計 */}
+      {/* 批次操作區塊：手機端為固定底部浮動列，桌面端置頂 */}
       {selected.length > 0 && (
         <OrderBatchToolbar
           selectedCount={selected.length}
@@ -423,16 +422,19 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
           onUpdateStatus={handleBatchUpdateStatus}
           onUpdatePayment={handleBatchUpdatePayment}
           onBatchDelete={handleBatchDelete}
+          onPrintSelected={handlePrintSelected}
+          onClearSelection={() => onSelectedChange([])}
+          isMobile={isMobile}
         />
       )}
 
-      {/* 行動版：使用虛擬清單卡片渲染 */}
+      {/* 行動版：流式卡片清單（支援就地改狀態、備註與配送方式顯示） */}
       {isMobile ? (
         loadError && !loading && orders.length === 0 ? (
           <p role="alert" className="p-8 text-center text-destructive">訂單清單無法載入，請重新讀取。</p>
         ) : (
           <OrderListMobile
-            allOrders={orders} // 修復：傳入分頁後的資料，而非全部資料
+            allOrders={orders}
             duplicateSource={allOrders}
             loading={loading}
             selected={selected}
@@ -440,6 +442,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
             onSelectAll={handleSelectAll}
             onOrderClick={onOrderClick}
             onDeleteOrder={handleDeleteOrder}
+            onOrdersChange={onOrdersChange}
             updateOrderInList={updateOrderInList}
           />
         )
@@ -466,14 +469,6 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
           totalItems={allOrders.length}
           onPageChange={handlePageChange}
         />
-      )}
-
-      {/* 已選擇筆數與列印按鈕，顯示父元件傳入的 selected 長度 */}
-      {selected.length > 0 && (
-        <div className="bg-muted p-3 flex justify-between items-center">
-          <div>已選擇: {selected.length} 筆訂單</div>
-          <Button onClick={handlePrintSelected}>列印訂單({selected.length})</Button>
-        </div>
       )}
 
       {/* 批次刪除確認對話框 */}

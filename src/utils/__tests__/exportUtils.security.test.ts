@@ -81,9 +81,8 @@ describe('order exports after UUID migration', () => {
     expect(within(dialog).getAllByText('未確認')).toHaveLength(2);
 
     rerender(detail(confirmedZero));
-    expect(await within(dialog).findByText('NT$ 0')).not.toBeNull();
+    expect(await within(dialog).findAllByText('NT$ 0', { exact: true })).toHaveLength(3);
     expect(within(dialog).queryByText('未確認')).toBeNull();
-    expect(within(dialog).getAllByText('$0', { exact: true })).toHaveLength(2);
   });
 
   it('retains ordinary logistics CSV values and prefixes formula-like address and notes', () => {

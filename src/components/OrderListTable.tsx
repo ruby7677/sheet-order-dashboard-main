@@ -1,11 +1,12 @@
 import React, { useMemo } from 'react';
-import { Checkbox } from "@/components/ui/checkbox";
-import { Button } from "@/components/ui/button";
+import { Checkbox } from '@/components/ui/checkbox';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import StatusBadge from './StatusBadge';
 import PaymentStatusBadge from './PaymentStatusBadge';
 import { buildDuplicatePhoneCounts, canonicalizePhone } from '@/services/orderService';
 import { Order } from '@/types/order';
-import { Trash, AlertTriangle } from 'lucide-react';
+import { Trash, AlertTriangle, ClipboardList, Truck, StickyNote } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface OrderListTableProps {
@@ -20,6 +21,18 @@ interface OrderListTableProps {
   onDeleteOrder: (orderId: string) => void;
 }
 
+const formatDeliveryShort = (method?: string): string => {
+  if (!method) return '未指定';
+  if (method.includes('7-11')) return '7-11';
+  if (method.includes('宅配')) return '宅配';
+  if (method.includes('自取') || method.includes('門市取貨')) return '自取';
+  return method;
+};
+
+/**
+ * 平板（768–1279px）自動收斂為精簡 6 欄（零橫滑、不裁切狀態欄），
+ * 寬桌面（>=1280px）展開完整 10 欄；每列支援鍵盤 Enter／Space 開啟詳情。
+ */
 const OrderListTable: React.FC<OrderListTableProps> = ({
   orders,
   allOrders,
@@ -37,127 +50,204 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
-        <thead className="bg-gradient-to-r from-slate-50 to-slate-100 border-b-2 border-slate-200">
-          <tr className="text-left text-slate-700">
-            <th className="p-3 font-semibold w-12 md:w-16">
+        <thead className="border-b border-border bg-muted/60">
+          <tr className="text-left text-muted-foreground">
+            <th className="w-11 p-2.5 font-semibold xl:w-12 xl:p-3">
               <Checkbox
-                checked={orders.length > 0 && orders.every(order => selectedSet.has(order.id))}
+                checked={orders.length > 0 && orders.every((order) => selectedSet.has(order.id))}
                 onCheckedChange={(checked) => onSelectAll(!!checked)}
-                aria-label="Select all orders"
-                className="border-slate-400"
+                aria-label="全選本頁訂單"
+                className="border-input"
               />
             </th>
-            <th className="p-3 font-semibold w-16 min-w-[48px] text-center">
-              <span className="text-xs">訂單<br/>編號</span>
+            <th className="w-24 p-2.5 font-semibold xl:w-20 xl:p-3 xl:text-center">
+              <span className="text-xs">訂單編號</span>
+              <span className="block text-[10px] font-normal xl:hidden">到貨日期</span>
             </th>
-            <th className="p-3 font-semibold w-40 min-w-[120px] max-w-[180px]">客戶資訊</th>
-            <th className="p-3 font-semibold w-72 min-w-[200px] max-w-[320px]">商品摘要</th>
-            <th className="p-3 font-semibold w-24 min-w-[80px] text-right">總金額</th>
-            <th className="p-3 font-semibold w-28 min-w-[112px] whitespace-nowrap">到貨日期</th>
-            <th className="p-3 font-semibold w-32 min-w-[120px] max-w-[160px]">備註</th>
-            <th className="p-3 font-semibold w-28 min-w-[112px] whitespace-nowrap">訂單狀態</th>
-            <th className="p-3 font-semibold w-24 min-w-[100px]">款項狀態</th>
-            <th className="p-3 font-semibold w-16 min-w-[64px] text-center">操作</th>
+            <th className="p-2.5 font-semibold xl:w-44 xl:p-3">客戶／配送</th>
+            <th className="p-2.5 font-semibold xl:w-72 xl:p-3">商品摘要</th>
+            <th className="w-20 p-2.5 text-right font-semibold whitespace-nowrap xl:w-24 xl:p-3">總金額</th>
+            <th className="hidden w-28 p-3 font-semibold whitespace-nowrap xl:table-cell">到貨日期</th>
+            <th className="hidden w-36 p-3 font-semibold xl:table-cell">備註</th>
+            <th className="w-28 p-2.5 font-semibold whitespace-nowrap xl:p-3">
+              <span>訂單狀態</span>
+              <span className="block text-[10px] font-normal xl:hidden">款項狀態</span>
+            </th>
+            <th className="hidden w-24 p-3 font-semibold whitespace-nowrap xl:table-cell">款項狀態</th>
+            <th className="w-12 p-2 text-center font-semibold xl:w-16 xl:p-3">操作</th>
           </tr>
         </thead>
-        <tbody className="bg-white divide-y divide-slate-100">
+        <tbody className="divide-y divide-border bg-card">
           {loading ? (
             <tr>
-              <td colSpan={10} className="p-8 text-center text-slate-500">
+              <td colSpan={10} className="p-8 text-center text-muted-foreground">
                 <div className="flex items-center justify-center gap-2">
-                  <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-slate-500"></div>
+                  <div className="h-5 w-5 animate-spin rounded-full border-b-2 border-muted-foreground" />
                   載入中...
                 </div>
               </td>
             </tr>
           ) : orders.length === 0 && loadError ? (
             <tr>
-              <td colSpan={10} className="p-8 text-center text-red-600">訂單清單無法載入，請重新讀取。</td>
+              <td colSpan={10} className="p-8 text-center text-destructive">
+                訂單清單無法載入，請重新讀取。
+              </td>
             </tr>
           ) : orders.length === 0 ? (
             <tr>
-              <td colSpan={10} className="p-8 text-center text-slate-500">
+              <td colSpan={10} className="p-8 text-center text-muted-foreground">
                 <div className="flex flex-col items-center gap-2">
-                  <div className="text-slate-400 text-lg">📋</div>
-                  無訂單資料
+                  <ClipboardList className="h-8 w-8 text-muted-foreground/60" />
+                  <span>無訂單資料</span>
                 </div>
               </td>
             </tr>
           ) : (
-            orders.map((order, index) => (
-              <tr
-                key={order.id}
-                className={cn(
-                  "transition-all duration-200 cursor-pointer group",
-                  "hover:bg-gradient-to-r hover:from-blue-50/50 hover:to-indigo-50/50",
-                  "hover:shadow-sm",
-                  selectedSet.has(order.id)
-                    ? "bg-gradient-to-r from-blue-100/70 to-indigo-100/70 shadow-sm"
-                    : index % 2 === 0 ? "bg-white" : "bg-slate-50/30"
-                )}
-                onClick={() => onRowClick(order)}
-              >
-                <td className="p-3 w-10" onClick={(e) => e.stopPropagation()}>
-                  <Checkbox
-                    checked={selectedSet.has(order.id)}
-                    onCheckedChange={(checked) => onSelectOrder(order.id, !!checked)}
-                    aria-label={`選擇訂單 ${order.orderNumber}`}
-                    className="border-slate-400 data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600"
-                  />
-                </td>
-                <td className="p-3 w-24 text-center">
-                  <span className="whitespace-nowrap rounded bg-slate-100 px-2 py-1 font-mono text-xs text-slate-600">
-                    {order.orderNumber}
-                  </span>
-                </td>
-                <td className="p-3 w-40 max-w-[180px]">
-                  <div className="space-y-1">
-                    <div className="font-medium text-slate-900 break-words">{order.customer.name}</div>
-                    <div className="flex items-center gap-1">
-                      <div className="text-xs text-slate-500 break-words font-mono">{order.customer.phone}</div>
-                      {(() => { const normalized = canonicalizePhone(order.customer.phone); return normalized !== null && (duplicatePhoneCounts.get(normalized) ?? 0) > 1; })() && (
-                        <div title="重複電話號碼">
-                          <AlertTriangle className="h-3 w-3 text-red-500 flex-shrink-0" />
-                        </div>
-                      )}
+            orders.map((order, index) => {
+              const normalized = canonicalizePhone(order.customer.phone);
+              const isDuplicatePhone =
+                normalized !== null && (duplicatePhoneCounts.get(normalized) ?? 0) > 1;
+
+              return (
+                <tr
+                  key={order.id}
+                  tabIndex={0}
+                  aria-label={`查看訂單 ${order.orderNumber}，${order.customer.name}`}
+                  className={cn(
+                    'group cursor-pointer transition-colors duration-150',
+                    'hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                    selectedSet.has(order.id)
+                      ? 'bg-primary/10'
+                      : index % 2 === 0
+                        ? 'bg-card'
+                        : 'bg-muted/20'
+                  )}
+                  onClick={() => onRowClick(order)}
+                  onKeyDown={(e) => {
+                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      onRowClick(order);
+                    }
+                  }}
+                >
+                  <td className="p-2.5 xl:p-3" onClick={(e) => e.stopPropagation()}>
+                    <label className="-m-2 flex min-h-11 min-w-11 items-center justify-center">
+                      <Checkbox
+                        checked={selectedSet.has(order.id)}
+                        onCheckedChange={(checked) => onSelectOrder(order.id, !!checked)}
+                        aria-label={`選擇訂單 ${order.orderNumber}`}
+                        className="border-input data-[state=checked]:border-primary data-[state=checked]:bg-primary"
+                      />
+                    </label>
+                  </td>
+
+                  {/* 編號（平板併入到貨日） */}
+                  <td className="p-2.5 xl:p-3 xl:text-center">
+                    <span className="inline-block whitespace-nowrap rounded bg-muted px-2 py-0.5 font-mono text-xs text-foreground">
+                      {order.orderNumber}
+                    </span>
+                    {order.dueDate && (
+                      <div className="mt-1 whitespace-nowrap text-[11px] text-muted-foreground tabular-nums xl:hidden">
+                        {order.dueDate}
+                      </div>
+                    )}
+                  </td>
+
+                  {/* 客戶＋電話＋配送標籤 */}
+                  <td className="max-w-[180px] p-2.5 xl:p-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium text-foreground break-words">
+                          {order.customer.name}
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className="h-5 gap-0.5 px-1.5 text-[10px] font-medium"
+                        >
+                          <Truck className="h-2.5 w-2.5" />
+                          {formatDeliveryShort(order.deliveryMethod)}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span className="break-all font-mono text-xs text-muted-foreground">
+                          {order.customer.phone}
+                        </span>
+                        {isDuplicatePhone && (
+                          <span title="重複電話號碼" className="inline-flex text-destructive">
+                            <AlertTriangle className="h-3 w-3 flex-shrink-0" />
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </td>
-                <td className="p-3 w-72 max-w-[320px]">
-                  <div className="text-sm text-slate-700 whitespace-pre-line break-words line-clamp-2">
-                    {order.items.map(item => `${item.product} x${item.quantity}`).join('、')}
-                  </div>
-                </td>
-                <td className="p-3 w-24 text-right">
-                  <span className="font-semibold text-slate-900">${order.total}</span>
-                </td>
-                <td className="p-3 w-28 whitespace-nowrap">
-                  <span className="whitespace-nowrap text-sm text-slate-700">{order.dueDate}</span>
-                </td>
-                <td className="p-3 w-32 max-w-[160px]">
-                  <div className="text-sm text-slate-600 whitespace-pre-line break-words line-clamp-2">
-                    {order.notes || <span className="text-slate-400 italic">無備註</span>}
-                  </div>
-                </td>
-                <td className="p-3">
-                  <StatusBadge status={order.status as '訂單確認中' | '已抄單' | '已出貨' | '取消訂單'} />
-                </td>
-                <td className="p-3">
-                  <PaymentStatusBadge status={order.paymentStatus} />
-                </td>
-                <td className="p-3 w-16 text-center" onClick={(e) => e.stopPropagation()}>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-11 w-11 text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100"
-                    onClick={() => onDeleteOrder(order.id)}
-                    aria-label={`刪除訂單 ${order.orderNumber}`}
-                  >
-                    <Trash className="h-4 w-4" />
-                  </Button>
-                </td>
-              </tr>
-            ))
+                  </td>
+
+                  {/* 商品摘要（平板併入 1 行備註摘要） */}
+                  <td className="max-w-[260px] p-2.5 xl:max-w-[320px] xl:p-3">
+                    <div className="line-clamp-2 whitespace-pre-line break-words text-sm text-foreground">
+                      {order.items.map((item) => `${item.product} x${item.quantity}`).join('、')}
+                    </div>
+                    {order.notes && (
+                      <div className="mt-1 flex items-center gap-1 text-xs text-amber-800 dark:text-amber-300 xl:hidden">
+                        <StickyNote className="h-3 w-3 shrink-0" />
+                        <span className="line-clamp-1 break-all">{order.notes}</span>
+                      </div>
+                    )}
+                  </td>
+
+                  {/* 總金額 */}
+                  <td className="p-2.5 text-right whitespace-nowrap xl:p-3">
+                    <span className="font-semibold text-foreground tabular-nums">
+                      NT$ {order.total}
+                    </span>
+                  </td>
+
+                  {/* 寬桌面獨立到貨日 */}
+                  <td className="hidden p-3 whitespace-nowrap xl:table-cell">
+                    <span className="whitespace-nowrap text-sm text-foreground tabular-nums">
+                      {order.dueDate}
+                    </span>
+                  </td>
+
+                  {/* 寬桌面獨立備註 */}
+                  <td className="hidden max-w-[160px] p-3 xl:table-cell">
+                    <div className="line-clamp-2 whitespace-pre-line break-words text-sm text-muted-foreground">
+                      {order.notes || <span className="italic opacity-70">無備註</span>}
+                    </div>
+                  </td>
+
+                  {/* 訂單狀態（平板併入款項狀態雙膠囊） */}
+                  <td className="p-2.5 xl:p-3">
+                    <div className="flex flex-col items-start gap-1">
+                      <StatusBadge
+                        status={order.status as '訂單確認中' | '已抄單' | '已出貨' | '取消訂單'}
+                      />
+                      <div className="xl:hidden">
+                        <PaymentStatusBadge status={order.paymentStatus} />
+                      </div>
+                    </div>
+                  </td>
+
+                  {/* 寬桌面獨立款項狀態 */}
+                  <td className="hidden p-3 xl:table-cell">
+                    <PaymentStatusBadge status={order.paymentStatus} />
+                  </td>
+
+                  {/* 操作 */}
+                  <td className="p-2 text-center xl:p-3" onClick={(e) => e.stopPropagation()}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-11 w-11 text-muted-foreground opacity-100 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 xl:opacity-0 xl:group-hover:opacity-100"
+                      onClick={() => onDeleteOrder(order.id)}
+                      aria-label={`刪除訂單 ${order.orderNumber}`}
+                    >
+                      <Trash className="h-4 w-4" />
+                    </Button>
+                  </td>
+                </tr>
+              );
+            })
           )}
         </tbody>
       </table>

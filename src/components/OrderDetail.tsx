@@ -1,14 +1,20 @@
 import HistoricalPriceSetup from './HistoricalPriceSetup';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
-  DialogFooter,
 } from '@/components/ui/dialog';
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import {
   Select,
@@ -18,13 +24,14 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import StatusBadge from './StatusBadge';
-import PaymentStatusEditor from './PaymentStatusEditor';
+import PaymentStatusEditor, { type PaymentStatus } from './PaymentStatusEditor';
 import OrderItemEditor from './OrderItemEditor';
 import { Order, OrderItem } from '@/types/order';
 import { updateOrderStatus, deleteOrder, updateOrderItems, updateOrderPaymentStatus } from '@/services/orderService';
 import { printOrders } from '@/utils/exportUtils';
-import { Trash, Printer, Edit } from 'lucide-react';
+import { Trash, Printer, Edit, Phone } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { useIsMobile } from '@/hooks/use-mobile';
 
 interface OrderDetailProps {
   order: Order | null;
@@ -33,7 +40,7 @@ interface OrderDetailProps {
   onOrderStatusUpdate: (
     orderId: string,
     newStatus?: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單',
-    newPaymentStatus?: import('./PaymentStatusEditor').PaymentStatus,
+    newPaymentStatus?: PaymentStatus,
     newItems?: OrderItem[],
     newTotal?: number,
     newRevision?: string
@@ -44,18 +51,19 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
   order,
   open,
   onClose,
-  onOrderStatusUpdate
+  onOrderStatusUpdate,
 }) => {
+  const isMobile = useIsMobile();
   const [status, setStatus] = useState<'訂單確認中' | '已抄單' | '已出貨' | '取消訂單'>('訂單確認中');
   const [isUpdating, setIsUpdating] = useState(false);
-  const [paymentStatus, setPaymentStatus] = useState<import('./PaymentStatusEditor').PaymentStatus>('');
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [isEditingItems, setIsEditingItems] = useState(false);
   const [isPricing, setIsPricing] = useState(false);
   const [currentOrder, setCurrentOrder] = useState<Order | null>(null);
   const { toast } = useToast();
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (order) {
       setStatus(order.status as '訂單確認中' | '已抄單' | '已出貨' | '取消訂單');
       setPaymentStatus(order.paymentStatus || '');
@@ -63,30 +71,38 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
     }
   }, [order]);
 
+  useEffect(() => {
+    if (!open) {
+      setIsEditingItems(false);
+      setIsPricing(false);
+    }
+  }, [open]);
+
+  const handleClose = () => {
+    setIsEditingItems(false);
+    onClose();
+  };
+
   const handleStatusChange = async (newStatus: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單') => {
-    if (!order) {return;}
+    if (!order) return;
 
     setIsUpdating(true);
     try {
-      const receipt=await updateOrderStatus(
-        order.id,
-        newStatus as '訂單確認中' | '已抄單' | '已出貨' | '取消訂單',
-        (currentOrder||order).revision
-      );
+      const receipt = await updateOrderStatus(order.id, newStatus, (currentOrder || order).revision);
       setStatus(newStatus);
-      setCurrentOrder(o=>o?{...o,status:newStatus,revision:receipt.revision}:null);
+      setCurrentOrder((o) => (o ? { ...o, status: newStatus, revision: receipt.revision } : null));
       toast({
         title: '成功',
-        description: receipt.warning||'訂單狀態已更新',
+        description: receipt.warning || '訂單狀態已更新',
       });
-      if (order && typeof onOrderStatusUpdate === 'function') {
-        onOrderStatusUpdate(order.id, newStatus,undefined,undefined,undefined,receipt.revision);
+      if (typeof onOrderStatusUpdate === 'function') {
+        onOrderStatusUpdate(order.id, newStatus, undefined, undefined, undefined, receipt.revision);
       }
     } catch (error) {
       console.error('Failed to update order status:', error);
       toast({
         title: '錯誤',
-        description: error instanceof Error?error.message:'更新訂單狀態失敗',
+        description: error instanceof Error ? error.message : '更新訂單狀態失敗',
         variant: 'destructive',
       });
     } finally {
@@ -95,40 +111,30 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
   };
 
   const handlePrint = () => {
-    if (!order) {return;}
-    printOrders([order]);
+    if (!order) return;
+    printOrders([currentOrder || order]);
   };
 
   const handleDelete = async () => {
-    if (!order) {return;}
+    if (!order) return;
 
-    // 顯示確認對話框
     const confirmed = window.confirm(
       `確定要刪除訂單 ${order.orderNumber} 嗎？\n\n⚠️ 注意：此操作會同步刪除 Google Sheets 的訂單資料，無法從後台復原。刪除不會回補庫存，請管理員自行調整。`
     );
 
-    if (!confirmed) {
-      return; // 用戶取消刪除
-    }
+    if (!confirmed) return;
 
     setIsDeleting(true);
     try {
-      // 清除快取並刪除訂單
-      const result = await deleteOrder(order.id,(currentOrder||order).revision);
-
-      const description = result.warning||'訂單已存檔並從清單移除';
-
+      const result = await deleteOrder(order.id, (currentOrder || order).revision);
       toast({
         title: '成功',
-        description: description,
+        description: result.warning || '訂單已存檔並從清單移除',
       });
 
-      // 關閉對話框
-      onClose();
-
-      // 列表重新載入以移除該筆；父組件只更新統計，不帶狀態以免寫入非法值
+      handleClose();
       window.dispatchEvent(new Event('orders:reload'));
-      if (order && typeof onOrderStatusUpdate === 'function') {
+      if (typeof onOrderStatusUpdate === 'function') {
         onOrderStatusUpdate(order.id);
       }
     } catch (error) {
@@ -143,22 +149,23 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
     }
   };
 
-  // 款項狀態更新
-  const handlePaymentStatusChange = async (newPaymentStatus: import('./PaymentStatusEditor').PaymentStatus) => {
-    if (!order) {return;}
+  const handlePaymentStatusChange = async (newPaymentStatus: PaymentStatus) => {
+    if (!order) return;
     setIsUpdating(true);
     try {
-      // 使用 orderService 中的統一 API 呼叫邏輯
-      const receipt=await updateOrderPaymentStatus(order.id, newPaymentStatus,(currentOrder||order).revision);
-      setCurrentOrder(o=>o?{...o,paymentStatus:newPaymentStatus,revision:receipt.revision}:null);
+      const receipt = await updateOrderPaymentStatus(
+        order.id,
+        newPaymentStatus,
+        (currentOrder || order).revision
+      );
+      setCurrentOrder((o) => (o ? { ...o, paymentStatus: newPaymentStatus, revision: receipt.revision } : null));
       setPaymentStatus(newPaymentStatus);
       toast({
         title: '成功',
         description: '款項狀態已更新',
       });
-      // 通知父組件刷新主頁 OrderList 欄位
-      if (order && typeof onOrderStatusUpdate === 'function') {
-        onOrderStatusUpdate(order.id, undefined, newPaymentStatus,undefined,undefined,receipt.revision); // 讓主頁即時同步款項狀態
+      if (typeof onOrderStatusUpdate === 'function') {
+        onOrderStatusUpdate(order.id, undefined, newPaymentStatus, undefined, undefined, receipt.revision);
       }
     } catch (error) {
       console.error('Failed to update payment status:', error);
@@ -172,25 +179,25 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
     }
   };
 
-  // 商品編輯處理
   const handleEditItems = () => {
-    if(!(currentOrder||order)?.can_edit_items){setIsPricing(true);return;}
+    if (!(currentOrder || order)?.can_edit_items) {
+      setIsPricing(true);
+      return;
+    }
     setIsEditingItems(true);
   };
 
   const handleSaveItems = async (newItems: OrderItem[], newTotal: number) => {
-    if (!currentOrder) {return;}
+    if (!currentOrder) return;
 
     setIsUpdating(true);
     try {
-      const receipt=await updateOrderItems(currentOrder.id, newItems, newTotal,currentOrder.revision);
-
-      // 更新本地狀態
+      const receipt = await updateOrderItems(currentOrder.id, newItems, newTotal, currentOrder.revision);
       const updatedOrder = {
         ...currentOrder,
-        items: receipt.items||newItems,
-        total: receipt.total??newTotal,
-        revision:receipt.revision
+        items: receipt.items || newItems,
+        total: receipt.total ?? newTotal,
+        revision: receipt.revision,
       };
       setCurrentOrder(updatedOrder);
 
@@ -199,18 +206,23 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
         description: '訂單商品已更新',
       });
 
-      // 通知父組件刷新清單與統計，同步更新列表中該筆訂單的 items/total
       if (typeof onOrderStatusUpdate === 'function') {
-        onOrderStatusUpdate(currentOrder.id, status, undefined,receipt.items||newItems,receipt.total??newTotal,receipt.revision);
+        onOrderStatusUpdate(
+          currentOrder.id,
+          status,
+          undefined,
+          receipt.items || newItems,
+          receipt.total ?? newTotal,
+          receipt.revision
+        );
       }
 
       setIsEditingItems(false);
     } catch (error) {
       console.error('Failed to update order items:', error);
-      const errorMessage = error instanceof Error ? error.message : '更新訂單商品失敗';
       toast({
         title: '錯誤',
-        description: errorMessage,
+        description: error instanceof Error ? error.message : '更新訂單商品失敗',
         variant: 'destructive',
       });
     } finally {
@@ -218,159 +230,250 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
     }
   };
 
-  if (!order) {return null;}
+  if (!order) return null;
 
-  return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[600px]">
-        <DialogHeader>
-          <DialogTitle className="flex justify-between items-center">
-            <span>訂單詳情 #{order.orderNumber}</span>
-            {/* 在狀態徽章上添加右邊距，例如 mr-8 或其他合適的值 */}
-            <StatusBadge status={order.status} className="mr-8" />
-          </DialogTitle>
+  const activeOrder = currentOrder || order;
+  const statusControlsDisabled = isUpdating || order.operation_pending || order.can_manage === false;
+  const sanitizedTel = activeOrder.customer.phone.replace(/[^\d+]/g, '');
+
+  const detailView = (
+    <>
+      {/* 標題區 */}
+      {isMobile ? (
+        <SheetHeader className="shrink-0 border-b px-4 py-3 pr-14 text-left">
+          <div className="flex flex-wrap items-center gap-2">
+            <SheetTitle className="text-base font-semibold">訂單詳情 #{activeOrder.orderNumber}</SheetTitle>
+            <StatusBadge status={status} />
+          </div>
+          <SheetDescription className="text-xs">
+            建立時間：{activeOrder.createdAt}
+          </SheetDescription>
+        </SheetHeader>
+      ) : (
+        <DialogHeader className="shrink-0 border-b px-6 py-4 pr-14 text-left">
+          <div className="flex flex-wrap items-center gap-2">
+            <DialogTitle className="text-lg font-semibold">訂單詳情 #{activeOrder.orderNumber}</DialogTitle>
+            <StatusBadge status={status} />
+          </div>
+          <DialogDescription className="text-xs">
+            建立時間：{activeOrder.createdAt}
+          </DialogDescription>
         </DialogHeader>
+      )}
 
-        {/* 修改這裡：添加 max-h-[70vh] (或根據需要調整) 和 overflow-y-auto */}
-        <div className="grid gap-6 py-4 max-h-[70vh] overflow-y-auto">
-          <div className="text-sm text-muted-foreground">
-            訂單建立時間: {order.createdAt}
+      {/* 置頂固定快捷狀態列：點開即改，不必捲到最底端 */}
+      <div className="shrink-0 border-b bg-muted/35 px-4 py-3 sm:px-6">
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">訂單狀態</span>
+            <Select value={status} onValueChange={handleStatusChange} disabled={statusControlsDisabled}>
+              <SelectTrigger className="h-11 w-full bg-background text-sm" aria-label="變更訂單狀態">
+                <SelectValue placeholder="選擇狀態" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="訂單確認中">訂單確認中</SelectItem>
+                <SelectItem value="已抄單">已抄單</SelectItem>
+                <SelectItem value="已出貨">已出貨</SelectItem>
+                <SelectItem value="取消訂單">取消訂單</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <h3 className="font-medium mb-2">客戶資訊</h3>
-              <p>{order.customer.name}</p>
-              <p>{order.customer.phone}</p>
-            </div>
-
-            <div>
-              <h3 className="font-medium mb-2">配送資訊</h3>
-              <p>配送方式: {order.deliveryMethod}</p>
-              <p>配送地址: {order.deliveryAddress}</p>
-              <p>到貨日期: {order.dueDate}</p>
-              <p>到貨時段: {order.deliveryTime}</p>
-            </div>
+          <div className="space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">款項狀態</span>
+            <PaymentStatusEditor
+              value={paymentStatus}
+              onChange={handlePaymentStatusChange}
+              disabled={statusControlsDisabled}
+            />
           </div>
+        </div>
+      </div>
 
-          <div>
-            <div className="flex justify-between items-center mb-2">
-              <h3 className="font-medium">訂購商品</h3>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleEditItems}
-                disabled={isUpdating||order.operation_pending||order.can_manage===false||(!order.historical&&!order.can_edit_items)}
+      {/* 主內容捲動區 */}
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+        {activeOrder.notes && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-100">
+            <div className="text-xs font-semibold text-amber-900 dark:text-amber-300">客戶備註</div>
+            <p className="mt-1 whitespace-pre-wrap break-words">{activeOrder.notes}</p>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5 rounded-lg border bg-card p-3">
+            <h3 className="text-xs font-semibold text-muted-foreground">客戶資訊</h3>
+            <p className="font-medium text-foreground">{activeOrder.customer.name}</p>
+            {sanitizedTel ? (
+              <a
+                href={`tel:${sanitizedTel}`}
+                className="inline-flex min-h-9 items-center gap-1.5 font-mono text-sm text-primary underline-offset-4 hover:underline"
               >
-                <Edit className="h-4 w-4 mr-2" />
-                {(currentOrder||order).can_edit_items?'編輯商品':'確認成交單價'}
-              </Button>
-            </div>
-            <div className="border rounded-md overflow-hidden">
-              <table className="w-full">
-                <thead className="bg-muted">
-                  <tr>
-                    <th className="p-2 text-left">商品</th>
-                    <th className="p-2 text-right">單價</th>
-                    <th className="p-2 text-right">數量</th>
-                    <th className="p-2 text-right">小計</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(currentOrder || order).items.map((item, index) => (
-                    <tr key={index} className="border-t">
-                      <td className="p-2">{item.product}</td>
-                      <td className="p-2 text-right">{(currentOrder||order).unitPricesConfirmed===false?'未確認':'NT$ '+item.price}</td>
-                      <td className="p-2 text-right">{item.quantity}</td>
-                      <td className="p-2 text-right">{(currentOrder||order).unitPricesConfirmed===false?'未確認':'$'+item.subtotal}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t">
-                    <td colSpan={3} className="p-2 text-right font-medium">總計</td>
-                    <td className="p-2 text-right font-bold">${(currentOrder || order).total}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <h3 className="font-medium mb-2">付款資訊</h3>
-              <p>付款方式: {order.paymentMethod}</p>
-              <p>訂單金額: ${(currentOrder || order).total}</p>
-            </div>
-
-            {order.notes && (
-              <div>
-                <h3 className="font-medium mb-2">備註</h3>
-                <p>{order.notes}</p>
-              </div>
+                <Phone className="h-3.5 w-3.5" />
+                {activeOrder.customer.phone}
+              </a>
+            ) : (
+              <p className="font-mono text-sm text-muted-foreground">{activeOrder.customer.phone}</p>
             )}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <h3 className="font-medium mb-2">訂單狀態</h3>
-              <Select value={status} onValueChange={handleStatusChange} disabled={isUpdating||order.operation_pending||order.can_manage===false}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="選擇狀態" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="訂單確認中">訂單確認中</SelectItem>
-                  <SelectItem value="已抄單">已抄單</SelectItem>
-                  <SelectItem value="已出貨">已出貨</SelectItem>
-                  <SelectItem value="取消訂單">取消訂單</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <h3 className="font-medium mb-2">款項狀態</h3>
-              <PaymentStatusEditor value={paymentStatus} onChange={handlePaymentStatusChange} disabled={isUpdating||order.operation_pending||order.can_manage===false} />
-            </div>
+          <div className="space-y-1 rounded-lg border bg-card p-3 text-sm">
+            <h3 className="text-xs font-semibold text-muted-foreground">配送資訊</h3>
+            <p><span className="text-muted-foreground">方式：</span>{activeOrder.deliveryMethod}</p>
+            <p className="break-words"><span className="text-muted-foreground">地址／門市：</span>{activeOrder.deliveryAddress || '—'}</p>
+            <p><span className="text-muted-foreground">到貨日：</span>{activeOrder.dueDate || '—'}{activeOrder.deliveryTime ? `（${activeOrder.deliveryTime}）` : ''}</p>
           </div>
         </div>
 
-        <DialogFooter>
-          <div className="flex w-full justify-between">
+        {/* 訂購商品明細 */}
+        <div>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-foreground">訂購商品</h3>
             <Button
-              variant="destructive"
-              onClick={handleDelete}
-              disabled={isDeleting||order.operation_pending||order.can_manage===false}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-10 sm:h-9"
+              onClick={handleEditItems}
+              disabled={isUpdating || order.operation_pending || order.can_manage === false || (!order.historical && !order.can_edit_items)}
             >
-              <Trash className="h-4 w-4 mr-2" />
+              <Edit className="mr-1.5 h-4 w-4" />
+              {activeOrder.can_edit_items ? '編輯商品' : '確認成交單價'}
+            </Button>
+          </div>
+
+          <div className="overflow-x-auto rounded-md border">
+            <table className="w-full min-w-[300px] text-sm">
+              <thead className="bg-muted/70 text-xs text-muted-foreground">
+                <tr>
+                  <th className="p-2 text-left font-medium">商品</th>
+                  <th className="p-2 text-right font-medium whitespace-nowrap">單價</th>
+                  <th className="p-2 text-right font-medium whitespace-nowrap">數量</th>
+                  <th className="p-2 text-right font-medium whitespace-nowrap">小計</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeOrder.items.map((item, index) => (
+                  <tr key={index} className="border-t">
+                    <td className="p-2 break-words">{item.product}</td>
+                    <td className="p-2 text-right whitespace-nowrap tabular-nums">
+                      {activeOrder.unitPricesConfirmed === false ? '未確認' : `NT$ ${item.price}`}
+                    </td>
+                    <td className="p-2 text-right whitespace-nowrap tabular-nums">{item.quantity}</td>
+                    <td className="p-2 text-right whitespace-nowrap tabular-nums">
+                      {activeOrder.unitPricesConfirmed === false ? '未確認' : `NT$ ${item.subtotal}`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t bg-muted/20">
+                  <td colSpan={3} className="p-2 text-right font-medium">總計</td>
+                  <td className="p-2 text-right font-bold whitespace-nowrap tabular-nums">NT$ {activeOrder.total}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+
+        <div className="rounded-lg border bg-card p-3 text-sm">
+          <h3 className="mb-1 text-xs font-semibold text-muted-foreground">付款資訊</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>付款方式：{activeOrder.paymentMethod || '—'}</span>
+            <span className="font-semibold tabular-nums">應付金額：NT$ {activeOrder.total}</span>
+          </div>
+        </div>
+
+        {/* 破壞性操作移至內容底端危險區，避免手機 Footer 誤觸 */}
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-medium text-destructive">刪除訂單</p>
+              <p className="text-xs text-muted-foreground">同步刪除 Google Sheets 資料且不自動回補庫存。</p>
+            </div>
+            <Button
+              type="button"
+              variant="destructive"
+              className="h-11 sm:h-9"
+              onClick={handleDelete}
+              disabled={isDeleting || order.operation_pending || order.can_manage === false}
+            >
+              <Trash className="mr-1.5 h-4 w-4" />
               刪除訂單
             </Button>
-
-            <div className="space-x-2">
-              <Button variant="outline" onClick={handlePrint}>
-                <Printer className="h-4 w-4 mr-2" />
-                列印訂單
-              </Button>
-              <Button onClick={onClose}>關閉</Button>
-            </div>
           </div>
-        </DialogFooter>
-      </DialogContent>
+        </div>
+      </div>
 
-      {/* 商品編輯對話框 */}
-      {currentOrder && (
+      {/* 精簡底部操作列（手機雙鈕並排不擠壓） */}
+      <div className="shrink-0 flex gap-2 border-t bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:justify-end sm:px-6">
+        <Button type="button" variant="outline" className="h-11 flex-1 sm:h-10 sm:flex-none" onClick={handlePrint}>
+          <Printer className="mr-1.5 h-4 w-4" />
+          列印訂單
+        </Button>
+        <Button type="button" className="h-11 flex-1 sm:h-10 sm:flex-none" onClick={handleClose}>
+          關閉
+        </Button>
+      </div>
+    </>
+  );
+
+  const innerContent = isEditingItems ? (
+    <>
+      {isMobile ? (
         <>
-        <HistoricalPriceSetup order={currentOrder||order} open={isPricing} onClose={()=>setIsPricing(false)} onSaved={()=>{window.dispatchEvent(new Event('orders:reload'));onClose();onOrderStatusUpdate(order.id);}}/>
-      <OrderItemEditor
-          availableProducts={currentOrder.price_options||[]}
-          deliveryMethod={currentOrder.deliveryMethod}
-          items={currentOrder.items}
-          open={isEditingItems}
-          onClose={() => setIsEditingItems(false)}
-          onSave={handleSaveItems}
-          isLoading={isUpdating}
-        />
+          <SheetTitle className="sr-only">編輯訂單商品</SheetTitle>
+          <SheetDescription className="sr-only">調整訂單商品數量與項目</SheetDescription>
+        </>
+      ) : (
+        <>
+          <DialogTitle className="sr-only">編輯訂單商品</DialogTitle>
+          <DialogDescription className="sr-only">調整訂單商品數量與項目</DialogDescription>
         </>
       )}
-    </Dialog>
+      <OrderItemEditor
+        inline
+        availableProducts={activeOrder.price_options || []}
+        deliveryMethod={activeOrder.deliveryMethod}
+        items={activeOrder.items}
+        open={isEditingItems}
+        onClose={() => setIsEditingItems(false)}
+        onSave={handleSaveItems}
+        isLoading={isUpdating}
+      />
+    </>
+  ) : (
+    detailView
+  );
+
+  return (
+    <>
+      {isMobile ? (
+        <Sheet open={open} onOpenChange={(next) => { if (!next) handleClose(); }}>
+          <SheetContent
+            side="bottom"
+            className="flex h-[92dvh] flex-col gap-0 rounded-t-2xl p-0"
+          >
+            {innerContent}
+          </SheetContent>
+        </Sheet>
+      ) : (
+        <Dialog open={open} onOpenChange={(next) => { if (!next) handleClose(); }}>
+          <DialogContent className="flex max-h-[90dvh] flex-col gap-0 p-0 sm:max-w-[640px]">
+            {innerContent}
+          </DialogContent>
+        </Dialog>
+      )}
+
+      <HistoricalPriceSetup
+        order={activeOrder}
+        open={isPricing}
+        onClose={() => setIsPricing(false)}
+        onSaved={() => {
+          window.dispatchEvent(new Event('orders:reload'));
+          handleClose();
+          onOrderStatusUpdate(order.id);
+        }}
+      />
+    </>
   );
 };
 

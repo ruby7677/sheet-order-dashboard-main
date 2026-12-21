@@ -18,7 +18,7 @@ const PaymentStatusEditor: React.FC<PaymentStatusEditorProps> = ({ value, onChan
   return (
     <div className="flex items-center gap-2">
       <Select value={value || ''} onValueChange={onChange} disabled={disabled}>
-        <SelectTrigger className="min-w-[110px]">
+        <SelectTrigger className="h-11 w-full min-w-[110px] bg-background text-sm">
           <SelectValue placeholder="選擇款項狀態" />
         </SelectTrigger>
         <SelectContent>

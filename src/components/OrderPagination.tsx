@@ -1,5 +1,5 @@
 import React from 'react';
-import { Button } from "@/components/ui/button";
+import { Button } from '@/components/ui/button';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface OrderPaginationProps {
@@ -17,45 +17,52 @@ const OrderPagination: React.FC<OrderPaginationProps> = ({
   totalItems,
   onPageChange,
 }) => {
+  const startItem = (currentPage - 1) * itemsPerPage + 1;
+  const endItem = Math.min(currentPage * itemsPerPage, totalItems);
+
   return (
-    <div className="p-4 flex flex-col sm:flex-row justify-between items-center gap-3 border-t">
-      <div className="text-sm text-muted-foreground order-2 sm:order-1">
-        顯示 {((currentPage - 1) * itemsPerPage) + 1} 至 {Math.min(currentPage * itemsPerPage, totalItems)} 筆，共 {totalItems} 筆
+    <nav
+      aria-label="分頁導覽"
+      className="flex flex-col items-center justify-between gap-3 border-t border-border p-4 sm:flex-row"
+    >
+      <div className="order-2 text-sm text-muted-foreground tabular-nums sm:order-1">
+        顯示 {startItem} 至 {endItem} 筆，共 {totalItems} 筆
       </div>
-      <div className="flex flex-wrap justify-center items-center gap-2 order-1 sm:order-2">
+      <div className="order-1 flex flex-wrap items-center justify-center gap-2 sm:order-2">
         <Button
+          type="button"
           variant="outline"
           size="sm"
           onClick={() => onPageChange(currentPage - 1)}
           disabled={currentPage === 1}
-          className="px-3 h-11"
+          className="h-11 px-3 sm:h-9"
         >
           <ChevronLeft className="h-4 w-4" />
           <span className="ml-1">上一頁</span>
         </Button>
 
-        <div className="flex items-center gap-1">
-          {/* 顯示頁碼 */}
+        <div className="flex flex-wrap items-center justify-center gap-1">
           {Array.from({ length: Math.min(totalPages, 5) }).map((_, i) => {
-            // 計算頁碼顯示邏輯，最多顯示 5 個頁碼
             const pageNumbersToShow = 5;
             let startPage = Math.max(1, currentPage - Math.floor(pageNumbersToShow / 2));
             const endPage = Math.min(totalPages, startPage + pageNumbersToShow - 1);
-
-            // 調整 startPage，確保顯示的頁碼數量是固定的
             startPage = Math.max(1, endPage - pageNumbersToShow + 1);
 
             const pageNumber = startPage + i;
-            // 確保不超過總頁數
-            if (pageNumber > totalPages) {return null;}
+            if (pageNumber > totalPages) return null;
 
+            const isCurrent = pageNumber === currentPage;
             return (
               <Button
                 key={pageNumber}
-                variant={pageNumber === currentPage ? "default" : "outline"}
+                type="button"
+                variant={isCurrent ? 'default' : 'outline'}
                 size="sm"
+                aria-current={isCurrent ? 'page' : undefined}
                 onClick={() => onPageChange(pageNumber)}
-                className={`px-3 h-11 min-w-11 ${pageNumber === currentPage ? 'bg-primary text-primary-foreground' : ''}`}
+                className={`h-11 min-w-11 px-3 tabular-nums sm:h-9 sm:min-w-9 ${
+                  isCurrent ? 'bg-primary text-primary-foreground' : ''
+                }`}
               >
                 {pageNumber}
               </Button>
@@ -64,17 +71,18 @@ const OrderPagination: React.FC<OrderPaginationProps> = ({
         </div>
 
         <Button
+          type="button"
           variant="outline"
           size="sm"
           onClick={() => onPageChange(currentPage + 1)}
           disabled={currentPage === totalPages}
-          className="px-3 h-11"
+          className="h-11 px-3 sm:h-9"
         >
           <span className="mr-1">下一頁</span>
           <ChevronRight className="h-4 w-4" />
         </Button>
       </div>
-    </div>
+    </nav>
   );
 };
 
