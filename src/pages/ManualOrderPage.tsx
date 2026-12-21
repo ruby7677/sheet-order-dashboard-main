@@ -24,6 +24,8 @@ import type { ManualOptions, ManualReceipt } from '@/services/manualOrderService
 import { useManualStoreSearch } from '@/hooks/useManualStoreSearch';
 import { useSmartPaste } from '@/hooks/useSmartPaste';
 import { SmartPastePanel } from '@/components/manual/SmartPastePanel';
+import { DuplicateOrderNotice } from '@/components/manual/DuplicateOrderNotice';
+import { useDuplicateOrderCheck } from '@/hooks/useDuplicateOrderCheck';
 import { SELF_PICKUP_ADDRESS } from '@/data/taiwanDistricts';
 import {
   getAvailableManualDates,
@@ -169,6 +171,7 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
   const total = subtotal + shipping;
   const availableDates = getAvailableManualDates(options, fields.deliveryMethod);
   const disabled = busy || optionsLoading || (pending && restored);
+  const duplicateCheck = useDuplicateOrderCheck();
   const smartPaste = useSmartPaste({
     options, fields, quantities, paymentChoice, setFields, setQuantities, choosePayment, storeQuery: storeSearch.storeQuery,
     searchStore: (query) => { storeSearch.changeStoreQuery(query); void storeSearch.findStores(query); },
@@ -363,6 +366,7 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
           if (validate()) {
             setError('');
             setReview(true);
+            duplicateCheck.check({ phone: fields.phone, preferredDate: fields.preferredDate, quantities }, options?.products ?? []);
           }
         }}
         className="space-y-6"
@@ -431,6 +435,7 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
           </label>
         </fieldset>
 
+        {review && <DuplicateOrderNotice state={duplicateCheck.state} />}
         <ManualOrderReviewSection
           fields={fields}
           selectedItems={selectedItems}

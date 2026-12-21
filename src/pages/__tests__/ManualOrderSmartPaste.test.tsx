@@ -4,7 +4,11 @@ import ManualOrderPage from '../ManualOrderPage';
 
 const mock = vi.hoisted(() => ({
   get: vi.fn(), submit: vi.fn(), retry: vi.fn(), recover: vi.fn(), pending: vi.fn(), begin: vi.fn(),
-  search: vi.fn(), preload: vi.fn(), searchLocal: vi.fn(), customers: vi.fn(),
+  search: vi.fn(), preload: vi.fn(), searchLocal: vi.fn(), customers: vi.fn(), orders: vi.fn(),
+}));
+vi.mock('@/services/orderService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/orderService')>()),
+  fetchOrders: mock.orders,
 }));
 vi.mock('@/components/AuthProvider', () => ({ useAuth: () => ({ user: { email: 'synthetic@example.com' } }) }));
 vi.mock('@/services/manualOrderService', () => ({
@@ -37,6 +41,7 @@ beforeEach(() => {
   mock.preload.mockResolvedValue(true);
   mock.searchLocal.mockReturnValue(null);
   mock.customers.mockResolvedValue([]);
+  mock.orders.mockResolvedValue([]);
   mock.submit.mockResolvedValue({ success: true, order_id: '12345678-1234-4123-8123-123456789abc', sms_sent: false });
 });
 afterEach(cleanup);
@@ -195,4 +200,37 @@ describe('手抄單智慧貼上', () => {
     paste(' ');
     expect(screen.queryByRole('button', { name: '採用這組收件資料' })).toBeNull();
   });
+
+  it('進入核對時以強制刷新檢查重複單，只提醒不阻擋', async () => {
+    mock.orders.mockResolvedValue([{
+      id: '1', orderNumber: 'A001', customer: { name: '李小華', phone: '0900000002' },
+      items: [{ product_id: 'p-radish', product: '原味蘿蔔糕', price: 250, quantity: 2, subtotal: 500 }, { product_id: 'p-hk', product: '台式鹹蘿蔔糕', price: 350, quantity: 1, subtotal: 350 }],
+      total: 850, status: '訂單確認中', createdAt: '', deliveryMethod: '宅配到府', deliveryAddress: '', dueDate: today, deliveryTime: '', paymentMethod: '', notes: '',
+    }]);
+    render(<ManualOrderPage />);
+    await screen.findByLabelText('原味蘿蔔糕數量');
+    paste(SAMPLE);
+    await waitFor(() => expect(screen.getByLabelText('客戶姓名')).toHaveValue('李小華'));
+    fireEvent.change(screen.getByLabelText('到貨／取貨日期'), { target: { value: today } });
+    fireEvent.change(screen.getByLabelText('付款方式與收款狀態'), { target: { value: 'bank-unpaid' } });
+    fireEvent.click(screen.getByRole('button', { name: '核對訂單內容' }));
+    expect(await screen.findByText(/可能重複建單/)).toBeTruthy();
+    expect(mock.orders).toHaveBeenCalledWith(undefined, { forceRefresh: true });
+    fireEvent.click(screen.getByRole('button', { name: '確認建立手抄單' }));
+    await screen.findByText('手抄單已建立');
+  });
+
+  it('訂單讀取失敗時顯示無法確認，仍可送出', async () => {
+    mock.orders.mockRejectedValue(new Error('network'));
+    render(<ManualOrderPage />);
+    await screen.findByLabelText('原味蘿蔔糕數量');
+    paste(SAMPLE);
+    await waitFor(() => expect(screen.getByLabelText('客戶姓名')).toHaveValue('李小華'));
+    fireEvent.change(screen.getByLabelText('到貨／取貨日期'), { target: { value: today } });
+    fireEvent.change(screen.getByLabelText('付款方式與收款狀態'), { target: { value: 'bank-unpaid' } });
+    fireEvent.click(screen.getByRole('button', { name: '核對訂單內容' }));
+    expect(await screen.findByText(/無法確認是否重複建單/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '確認建立手抄單' })).not.toBeDisabled();
+  });
 });
+
