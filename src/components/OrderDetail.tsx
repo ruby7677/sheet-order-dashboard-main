@@ -1,6 +1,5 @@
-import HistoricalPriceSetup from './HistoricalPriceSetup';
-
 import React, { useState, useEffect } from 'react';
+import HistoricalPriceSetup from './HistoricalPriceSetup';
 import {
   Dialog,
   DialogContent,
@@ -88,26 +87,21 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
 
   const handleStatusChange = async (newStatus: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單') => {
     if (!order) return;
-
     setIsUpdating(true);
     try {
       const receipt = await updateOrderStatus(order.id, newStatus, (currentOrder || order).revision);
+      const locksItems = newStatus === '已出貨' || newStatus === '取消訂單';
       setStatus(newStatus);
-      setCurrentOrder((o) => (o ? { ...o, status: newStatus, revision: receipt.revision } : null));
-      toast({
-        title: '成功',
-        description: receipt.warning || '訂單狀態已更新',
-      });
+      setCurrentOrder((o) =>
+        o ? { ...o, status: newStatus, revision: receipt.revision, can_edit_items: locksItems ? false : o.can_edit_items } : null
+      );
+      toast({ title: '成功', description: receipt.warning || '訂單狀態已更新' });
       if (typeof onOrderStatusUpdate === 'function') {
         onOrderStatusUpdate(order.id, newStatus, undefined, undefined, undefined, receipt.revision);
       }
     } catch (error) {
       console.error('Failed to update order status:', error);
-      toast({
-        title: '錯誤',
-        description: error instanceof Error ? error.message : '更新訂單狀態失敗',
-        variant: 'destructive',
-      });
+      toast({ title: '錯誤', description: error instanceof Error ? error.message : '更新訂單狀態失敗', variant: 'destructive' });
     } finally {
       setIsUpdating(false);
     }
@@ -125,15 +119,10 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
 
   const handleConfirmDelete = async () => {
     if (!order || isDeleting) return;
-
     setIsDeleting(true);
     try {
       const result = await deleteOrder(order.id, (currentOrder || order).revision);
-      toast({
-        title: '成功',
-        description: result.warning || '訂單已存檔並從清單移除',
-      });
-
+      toast({ title: '成功', description: result.warning || '訂單已存檔並從清單移除' });
       setConfirmDeleteOpen(false);
       handleClose();
       window.dispatchEvent(new Event('orders:reload'));
@@ -156,43 +145,34 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
     if (!order) return;
     setIsUpdating(true);
     try {
-      const receipt = await updateOrderPaymentStatus(
-        order.id,
-        newPaymentStatus,
-        (currentOrder || order).revision
-      );
+      const receipt = await updateOrderPaymentStatus(order.id, newPaymentStatus, (currentOrder || order).revision);
       setCurrentOrder((o) => (o ? { ...o, paymentStatus: newPaymentStatus, revision: receipt.revision } : null));
       setPaymentStatus(newPaymentStatus);
-      toast({
-        title: '成功',
-        description: '款項狀態已更新',
-      });
+      toast({ title: '成功', description: '款項狀態已更新' });
       if (typeof onOrderStatusUpdate === 'function') {
         onOrderStatusUpdate(order.id, undefined, newPaymentStatus, undefined, undefined, receipt.revision);
       }
     } catch (error) {
       console.error('Failed to update payment status:', error);
-      toast({
-        title: '錯誤',
-        description: error instanceof Error ? error.message : '更新款項狀態失敗',
-        variant: 'destructive',
-      });
+      toast({ title: '錯誤', description: error instanceof Error ? error.message : '更新款項狀態失敗', variant: 'destructive' });
     } finally {
       setIsUpdating(false);
     }
   };
 
   const handleEditItems = () => {
-    if (!(currentOrder || order)?.can_edit_items) {
+    const target = currentOrder || order;
+    if (!target) return;
+    if (target.historical && target.unitPricesConfirmed === false) {
       setIsPricing(true);
       return;
     }
+    if (!target.can_edit_items) return;
     setIsEditingItems(true);
   };
 
   const handleSaveItems = async (newItems: OrderItem[], newTotal: number) => {
     if (!currentOrder) return;
-
     setIsUpdating(true);
     try {
       const receipt = await updateOrderItems(currentOrder.id, newItems, newTotal, currentOrder.revision);
@@ -203,12 +183,7 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
         revision: receipt.revision,
       };
       setCurrentOrder(updatedOrder);
-
-      toast({
-        title: '成功',
-        description: '訂單商品已更新',
-      });
-
+      toast({ title: '成功', description: '訂單商品已更新' });
       if (typeof onOrderStatusUpdate === 'function') {
         onOrderStatusUpdate(
           currentOrder.id,
@@ -219,7 +194,6 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
           receipt.revision
         );
       }
-
       setIsEditingItems(false);
     } catch (error) {
       console.error('Failed to update order items:', error);
@@ -236,33 +210,46 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
   if (!order) return null;
 
   const activeOrder = currentOrder || order;
-  const statusControlsDisabled = isUpdating || order.operation_pending || order.can_manage === false;
+  const statusControlsDisabled = isUpdating || Boolean(activeOrder.operation_pending) || activeOrder.can_manage === false;
+  const needsPriceSetup = Boolean(
+    activeOrder.historical &&
+      activeOrder.unitPricesConfirmed === false &&
+      !activeOrder.operation_pending &&
+      activeOrder.can_manage !== false
+  );
+  const canEditItems =
+    Boolean(activeOrder.can_edit_items) &&
+    activeOrder.status !== '已出貨' &&
+    activeOrder.status !== '取消訂單';
+  const canOpenItemAction = canEditItems || needsPriceSetup;
+  const itemActionDisabled = statusControlsDisabled || !canOpenItemAction;
+  const itemActionLabel = needsPriceSetup ? '確認成交單價' : '編輯商品';
+  const itemLockReason = isUpdating
+    ? null
+    : activeOrder.operation_pending
+      ? '此訂單有待核對操作，請先完成操作核對後再編輯商品。'
+      : activeOrder.can_manage === false
+        ? '此訂單目前為唯讀狀態，暫不支援直接修改商品。'
+        : !needsPriceSetup && !canEditItems && activeOrder.unitPricesConfirmed === true
+          ? '此訂單曾出貨或已取消，依庫存保護規則不可修改商品。'
+          : null;
   const sanitizedTel = activeOrder.customer.phone.replace(/[^\d+]/g, '');
+  const ModalHeader = isMobile ? SheetHeader : DialogHeader;
+  const ModalTitle = isMobile ? SheetTitle : DialogTitle;
+  const ModalDescription = isMobile ? SheetDescription : DialogDescription;
 
   const detailView = (
     <>
       {/* 標題區 */}
-      {isMobile ? (
-        <SheetHeader className="shrink-0 border-b px-4 py-3 pr-14 text-left">
-          <div className="flex flex-wrap items-center gap-2">
-            <SheetTitle className="text-base font-semibold">訂單詳情 #{activeOrder.orderNumber}</SheetTitle>
-            <StatusBadge status={status} />
-          </div>
-          <SheetDescription className="text-xs">
-            建立時間：{activeOrder.createdAt}
-          </SheetDescription>
-        </SheetHeader>
-      ) : (
-        <DialogHeader className="shrink-0 border-b px-6 py-4 pr-14 text-left">
-          <div className="flex flex-wrap items-center gap-2">
-            <DialogTitle className="text-lg font-semibold">訂單詳情 #{activeOrder.orderNumber}</DialogTitle>
-            <StatusBadge status={status} />
-          </div>
-          <DialogDescription className="text-xs">
-            建立時間：{activeOrder.createdAt}
-          </DialogDescription>
-        </DialogHeader>
-      )}
+      <ModalHeader className={isMobile ? 'shrink-0 border-b px-4 py-3 pr-14 text-left' : 'shrink-0 border-b px-6 py-4 pr-14 text-left'}>
+        <div className="flex flex-wrap items-center gap-2">
+          <ModalTitle className={isMobile ? 'text-base font-semibold' : 'text-lg font-semibold'}>
+            訂單詳情 #{activeOrder.orderNumber}
+          </ModalTitle>
+          <StatusBadge status={status} />
+        </div>
+        <ModalDescription className="text-xs">建立時間：{activeOrder.createdAt}</ModalDescription>
+      </ModalHeader>
 
       {/* 置頂固定快捷狀態列：點開即改，不必捲到最底端 */}
       <div className="shrink-0 border-b bg-muted/35 px-4 py-3 sm:px-6">
@@ -336,12 +323,16 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
               size="sm"
               className="h-10 sm:h-9"
               onClick={handleEditItems}
-              disabled={isUpdating || order.operation_pending || order.can_manage === false || (!order.historical && !order.can_edit_items)}
+              disabled={itemActionDisabled}
+              title={itemLockReason || undefined}
             >
               <Edit className="mr-1.5 h-4 w-4" />
-              {activeOrder.can_edit_items ? '編輯商品' : '確認成交單價'}
+              {itemActionLabel}
             </Button>
           </div>
+          {itemLockReason && (
+            <p className="mb-2 text-xs text-muted-foreground">{itemLockReason}</p>
+          )}
 
           <div className="overflow-x-auto rounded-md border">
             <table className="w-full min-w-[300px] text-sm">
@@ -397,7 +388,7 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
               variant="destructive"
               className="h-11 sm:h-9"
               onClick={handleDelete}
-              disabled={isDeleting || order.operation_pending || order.can_manage === false}
+              disabled={isDeleting || Boolean(activeOrder.operation_pending) || activeOrder.can_manage === false}
             >
               <Trash className="mr-1.5 h-4 w-4" />
               刪除訂單
@@ -421,17 +412,8 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
 
   const innerContent = isEditingItems ? (
     <>
-      {isMobile ? (
-        <>
-          <SheetTitle className="sr-only">編輯訂單商品</SheetTitle>
-          <SheetDescription className="sr-only">調整訂單商品數量與項目</SheetDescription>
-        </>
-      ) : (
-        <>
-          <DialogTitle className="sr-only">編輯訂單商品</DialogTitle>
-          <DialogDescription className="sr-only">調整訂單商品數量與項目</DialogDescription>
-        </>
-      )}
+      <ModalTitle className="sr-only">編輯訂單商品</ModalTitle>
+      <ModalDescription className="sr-only">調整訂單商品數量與項目</ModalDescription>
       <OrderItemEditor
         inline
         availableProducts={activeOrder.price_options || []}

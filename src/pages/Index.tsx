@@ -509,6 +509,10 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
                         paymentStatus: newPaymentStatus ?? previous.paymentStatus,
                         items: newItems || previous.items,
                         total: newTotal ?? previous.total,
+                        can_edit_items:
+                          newStatus === '已出貨' || newStatus === '取消訂單'
+                            ? false
+                            : previous.can_edit_items,
                       }
                     : previous
                 );

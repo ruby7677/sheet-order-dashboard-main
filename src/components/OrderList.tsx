@@ -55,29 +55,23 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
     newItems?: OrderItem[],
     newTotal?: number, newRevision?: string
   ) => {
-    // 更新目前頁面的可見清單
-    setOrders(prev => prev.map(order => {
-      if (order.id !== orderId) {return order;}
-      return {
-        ...order,
-        status: newStatus !== undefined ? newStatus : order.status,
-        paymentStatus: newPaymentStatus !== undefined ? newPaymentStatus : order.paymentStatus,
-        items: Array.isArray(newItems) ? newItems : order.items,
-        total: typeof newTotal === 'number' ? newTotal : order.total, revision:newRevision||order.revision
-      };
-    }));
+    const locksItems = newStatus === '已出貨' || newStatus === '取消訂單';
+    const applyOrderUpdate = (order: Order): Order =>
+      order.id !== orderId
+        ? order
+        : {
+            ...order,
+            status: newStatus !== undefined ? newStatus : order.status,
+            paymentStatus: newPaymentStatus !== undefined ? newPaymentStatus : order.paymentStatus,
+            items: Array.isArray(newItems) ? newItems : order.items,
+            total: typeof newTotal === 'number' ? newTotal : order.total,
+            revision: newRevision || order.revision,
+            can_edit_items: locksItems ? false : order.can_edit_items,
+          };
 
-    // 同步更新所有訂單清單，避免分頁或列印時資料不同步
-    setAllOrders(prev => prev.map(order => {
-      if (order.id !== orderId) {return order;}
-      return {
-        ...order,
-        status: newStatus !== undefined ? newStatus : order.status,
-        paymentStatus: newPaymentStatus !== undefined ? newPaymentStatus : order.paymentStatus,
-        items: Array.isArray(newItems) ? newItems : order.items,
-        total: typeof newTotal === 'number' ? newTotal : order.total, revision:newRevision||order.revision
-      };
-    }));
+    // 更新目前頁面的可見清單與完整清單，避免分頁、列印或重開詳情時資料不同步
+    setOrders(prev => prev.map(applyOrderUpdate));
+    setAllOrders(prev => prev.map(applyOrderUpdate));
   };
 
   // 訂單資料狀態
