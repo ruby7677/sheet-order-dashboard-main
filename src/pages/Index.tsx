@@ -75,7 +75,6 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
   setPageModeRef.current = setPageMode;
 
   const [selected, setSelected] = useState<string[]>([]);
-  const handleSelectedChange = (ids: string[]) => setSelected(ids);
 
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerWithStats | null>(null);
   const [isCustomerDetailOpen, setIsCustomerDetailOpen] = useState(false);
@@ -86,6 +85,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
   });
   const [customerDashboardRefreshTrigger, setCustomerDashboardRefreshTrigger] = useState(0);
 
+  const [resetKey, setResetKey] = useState(0);
   const [filters, setFilters] = useState<FilterCriteria>(INITIAL_ORDER_FILTERS);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -100,7 +100,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
       ) => void)
     | null
   >(null);
-  const [stats, setStats] = useState({ total: 0, processing: 0, selected: 0 });
+  const [orderTotal, setOrderTotal] = useState(0);
   const [filteredOrderCount, setFilteredOrderCount] = useState(0);
   const [customerStats, setCustomerStats] = useState({ total: 0, active: 0, filteredTotal: 0 });
   const [dashboardRefreshTrigger, setDashboardRefreshTrigger] = useState(0);
@@ -118,11 +118,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
   const refreshOrderStats = async () => {
     try {
       const allOrders = await fetchOrders();
-      setStats({
-        total: allOrders.length,
-        processing: allOrders.filter((order) => order.status === '已抄單').length,
-        selected: 0,
-      });
+      setOrderTotal(allOrders.length);
       setDuplicateGroups(detectDuplicateOrders(allOrders));
     } catch (error) {
       console.error('Failed to update stats:', error);
@@ -210,6 +206,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
   };
 
   const handleResetOrderFilters = () => {
+    setResetKey(key => key + 1);
     if (orderFiltersRef.current) {
       orderFiltersRef.current.resetFilters();
     } else {
@@ -264,6 +261,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
   };
 
   const handleResetCustomerFilters = () => {
+    setResetKey(key => key + 1);
     if (customerFiltersRef.current) {
       customerFiltersRef.current.resetFilters();
     } else {
@@ -289,7 +287,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
       <AdminPageShell
         pageMode={pageMode}
         onPageModeChange={setPageMode}
-        orderStats={{ total: stats.total }}
+        orderStats={{ total: orderTotal }}
         customerStats={{ total: customerStats.total }}
         headerBadgeCount={headerBadgeCount}
         hideBottomNav={pageMode === 'orders' && selected.length > 0}
@@ -320,7 +318,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
               onResetFilters={handleResetOrderFilters}
               activeFilterCount={activeOrderFilterCount}
               quickBar={
-                <OrderCopilotQuickBar
+                <OrderCopilotQuickBar key={resetKey}
                   filters={filters}
                   onUpdateFilters={handleFilterChange}
                   onResetAll={handleResetOrderFilters}
@@ -348,7 +346,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-9 px-3 text-xs border-amber-400 text-amber-800 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-950/50 font-medium"
+                    className="h-9 px-3 text-xs font-medium"
                     onClick={handleDuplicateOrdersClick}
                   >
                     <AlertTriangle className="h-3.5 w-3.5 mr-1" />
@@ -357,7 +355,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-9 px-3 text-xs border-orange-400 text-orange-800 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-950/50 font-medium"
+                    className="h-9 px-3 text-xs font-medium"
                     onClick={() => void handlePrintSelected()}
                   >
                     <Printer className="h-3.5 w-3.5 mr-1" /> 列印訂單
@@ -365,7 +363,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-9 px-3 text-xs border-blue-400 text-blue-700 hover:bg-blue-50 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-blue-950/50 font-medium"
+                    className="h-9 px-3 text-xs font-medium"
                     onClick={() => void handleDownloadBlackCatXls()}
                   >
                     <Download className="h-3.5 w-3.5 mr-1" /> 匯出宅配單
@@ -373,7 +371,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-9 px-3 text-xs border-green-400 text-green-800 hover:bg-green-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-950/50 font-medium"
+                    className="h-9 px-3 text-xs font-medium"
                     onClick={() => void handleDownloadQuickStoreXlsx()}
                   >
                     <Download className="h-3.5 w-3.5 mr-1" /> 匯出到店單
@@ -387,11 +385,12 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
             />
 
             <OrderList
+              onResetFilters={handleResetOrderFilters}
               filters={filters}
               onOrderClick={handleOrderClick}
               onOrdersChange={handleOrdersChange}
               selected={selected}
-              onSelectedChange={handleSelectedChange}
+              onSelectedChange={setSelected}
               onFilteredCountChange={setFilteredOrderCount}
             />
 
@@ -451,6 +450,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
             />
 
             <CustomerList
+              onResetFilters={handleResetCustomerFilters}
               filters={customerFilters}
               onCustomerClick={handleCustomerClick}
               refreshTrigger={customerDashboardRefreshTrigger}

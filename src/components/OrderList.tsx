@@ -1,3 +1,4 @@
+import { countActiveOrderFilters } from '@/utils/orderFilterUtils';
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from './ui/button';
 import BatchDeleteConfirmDialog from './BatchDeleteConfirmDialog';
@@ -18,6 +19,7 @@ import { FilterCriteria } from '@/types/filters';
 
 interface OrderListProps {
   /** 訂單過濾條件 */
+  onResetFilters?: () => void;
   filters: FilterCriteria;
   /** 點擊訂單時的 callback，可傳入 updateOrderInList */
   onOrderClick: (order: Order, updateOrderInList: (orderId: string, newStatus?: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單', newPaymentStatus?: PaymentStatus, newItems?: OrderItem[], newTotal?: number, newRevision?: string) => void) => void;
@@ -33,7 +35,7 @@ interface OrderListProps {
 
 // OrderList 訂單列表元件
 // 完全由父元件管理已選擇訂單狀態
-const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersChange, selected, onSelectedChange, onFilteredCountChange }) => {
+const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderClick, onOrdersChange, selected, onSelectedChange, onFilteredCountChange }) => {
   // 批次刪除相關狀態
   const [showBatchDeleteDialog, setShowBatchDeleteDialog] = useState(false);
   const [batchDeleting, setBatchDeleting] = useState(false);
@@ -407,7 +409,12 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
       )}
 
       {/* 行動版：流式卡片清單（支援就地改狀態、備註與配送方式顯示） */}
-      {isMobile ? (
+      {!loading && !loadError && onResetFilters && allOrders.length === 0 && countActiveOrderFilters(filters) > 0 ? (
+        <div className="space-y-3 p-6 text-center text-sm">
+          <p role="status">目前沒有符合條件的訂單</p>
+          <Button variant="outline" className="min-h-11" onClick={onResetFilters}>清除所有篩選</Button>
+        </div>
+      ) : isMobile ? (
         loadError && !loading && orders.length === 0 ? (
           <p role="alert" className="p-8 text-center text-destructive">訂單清單無法載入，請重新讀取。</p>
         ) : (

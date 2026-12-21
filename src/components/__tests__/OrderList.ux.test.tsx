@@ -169,3 +169,13 @@ describe('OrderListMobile', () => {
     expect(screen.getAllByTitle('重複電話號碼')).toHaveLength(2);
   });
 });
+
+it('offers a reset action only for an empty filtered list', async () => {
+  fetchOrders.mockResolvedValue([]);
+  const onResetFilters = vi.fn();
+  const view = render(<OrderList filters={filtersA} {...props} onResetFilters={onResetFilters} />);
+  fireEvent.click(await screen.findByRole('button', { name: '清除所有篩選' }));
+  expect(onResetFilters).toHaveBeenCalledOnce();
+  view.rerender(<OrderList filters={{ ...filtersA, status: '' }} {...props} onResetFilters={onResetFilters} />);
+  expect(screen.queryByRole('button', { name: '清除所有篩選' })).toBeNull();
+});

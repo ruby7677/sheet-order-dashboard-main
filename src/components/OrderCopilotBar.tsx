@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import QuickSearch from './QuickSearch';
 import { Badge } from '@/components/ui/badge';
 import {
   DropdownMenu,
@@ -16,7 +16,6 @@ import {
   Download,
   MoreHorizontal,
   Printer,
-  Search,
   X,
 } from 'lucide-react';
 import { FilterCriteria } from '@/types/filters';
@@ -38,44 +37,11 @@ export const OrderCopilotQuickBar: React.FC<OrderCopilotQuickBarProps> = ({
   onUpdateFilters,
   onResetAll,
 }) => {
-  const [searchInput, setSearchInput] = useState(filters.search || '');
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    setSearchInput(filters.search || '');
-  }, [filters.search]);
-
-  // 鍵盤快捷鍵：按 / 快速聚焦搜尋框（焦點已在輸入控制項內時不干擾）
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      event.preventDefault();
-      searchInputRef.current?.focus();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-
   const currentPeriod = getDeliveryPeriodRange(new Date(), 'current');
   const isCurrentPeriod =
     filters.dateRange?.startDate === currentPeriod.startDate &&
     filters.dateRange?.endDate === currentPeriod.endDate;
   const activeCount = countActiveOrderFilters(filters);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    onUpdateFilters({ search: searchInput.trim() });
-  };
 
   const chipClass = (active: boolean) =>
     cn(
@@ -88,35 +54,12 @@ export const OrderCopilotQuickBar: React.FC<OrderCopilotQuickBarProps> = ({
   return (
     <div className="space-y-2">
       {/* 常駐搜尋框（16px 防 iOS 放大） */}
-      <form onSubmit={handleSubmit} className="flex items-center gap-1.5">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            ref={searchInputRef}
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="快搜訂單編號、姓名或電話（按 / 聚焦）"
-            aria-label="快速搜尋訂單"
-            className="h-11 pl-9 pr-10 text-base sm:h-9 sm:text-sm"
-          />
-          {searchInput !== '' && (
-            <button
-              type="button"
-              aria-label="清除快速搜尋"
-              onClick={() => {
-                setSearchInput('');
-                onUpdateFilters({ search: '' });
-              }}
-              className="absolute right-0.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground sm:h-8 sm:w-8"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-        <Button type="submit" variant="secondary" className="h-11 shrink-0 px-3.5 sm:h-9">
-          搜尋
-        </Button>
-      </form>
+      <QuickSearch
+        value={filters.search ?? ''}
+        onSearch={(search) => onUpdateFilters({ search })}
+        label="快速搜尋訂單"
+        placeholder="快搜訂單編號、姓名或電話（按 / 聚焦）"
+      />
 
       {/* 單行橫向可滑快篩膠囊（不折多行、不吃掉首屏） */}
       <div
@@ -253,7 +196,7 @@ export const OrderActiveFilterChips: React.FC<OrderActiveFilterChipsProps> = ({
       <button
         type="button"
         onClick={onResetAll}
-        className="ml-1 text-xs font-medium text-primary underline-offset-2 hover:underline"
+        className="ml-1 min-h-11 px-2 text-xs font-medium text-primary underline-offset-2 hover:underline"
       >
         清除全部
       </button>
@@ -295,7 +238,7 @@ export const OrderMobileMoreMenu: React.FC<OrderMobileMoreMenuProps> = ({
         {duplicateCount > 0 && (
           <span
             aria-label={`有 ${duplicateCount} 筆重複訂單`}
-            className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white tabular-nums"
+            className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-200 px-1 text-[10px] font-bold text-amber-950 dark:bg-amber-800 dark:text-amber-50 tabular-nums"
           >
             {duplicateCount}
           </span>

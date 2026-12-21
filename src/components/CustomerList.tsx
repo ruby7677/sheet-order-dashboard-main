@@ -8,6 +8,7 @@ import OrderPagination from './OrderPagination';
 import { useIsMobile } from '@/hooks/use-mobile';
 
 interface CustomerListProps {
+  onResetFilters?: () => void;
   filters: CustomerFilterCriteria;
   onCustomerClick: (customer: CustomerWithStats) => void;
   refreshTrigger?: number;
@@ -17,6 +18,7 @@ interface CustomerListProps {
 
 const CustomerList: React.FC<CustomerListProps> = ({
   filters,
+  onResetFilters,
   onCustomerClick,
   refreshTrigger,
   onCustomersChange,
@@ -71,6 +73,9 @@ const CustomerList: React.FC<CustomerListProps> = ({
   };
 
   const isMobile = useIsMobile();
+  const filtered = filters.search?.trim() || filters.purchaseCount ||
+    (filters.region && filters.region !== '所有地區') ||
+    (filters.purchasedItem && filters.purchasedItem !== '所有商品');
 
   return (
     <div className="mx-auto max-w-7xl overflow-hidden rounded-lg border bg-card shadow-sm">
@@ -81,7 +86,12 @@ const CustomerList: React.FC<CustomerListProps> = ({
         </p>
       )}
 
-      {isMobile ? (
+      {!loading && !loadError && onResetFilters && allCustomers.length === 0 && filtered ? (
+        <div className="space-y-3 p-6 text-center text-sm">
+          <p role="status">目前沒有符合條件的客戶</p>
+          <Button variant="outline" className="min-h-11" onClick={onResetFilters}>清除所有篩選</Button>
+        </div>
+      ) : isMobile ? (
         <CustomerListMobile
           allCustomers={customers}
           loading={loading}
