@@ -26,6 +26,7 @@ import {
 import StatusBadge from './StatusBadge';
 import PaymentStatusEditor, { type PaymentStatus } from './PaymentStatusEditor';
 import OrderItemEditor from './OrderItemEditor';
+import ConfirmActionDialog from './ConfirmActionDialog';
 import { Order, OrderItem } from '@/types/order';
 import { updateOrderStatus, deleteOrder, updateOrderItems, updateOrderPaymentStatus } from '@/services/orderService';
 import { printOrders } from '@/utils/exportUtils';
@@ -58,6 +59,7 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
   const [isUpdating, setIsUpdating] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('');
   const [isDeleting, setIsDeleting] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [isEditingItems, setIsEditingItems] = useState(false);
   const [isPricing, setIsPricing] = useState(false);
   const [currentOrder, setCurrentOrder] = useState<Order | null>(null);
@@ -75,6 +77,7 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
     if (!open) {
       setIsEditingItems(false);
       setIsPricing(false);
+      setConfirmDeleteOpen(false);
     }
   }, [open]);
 
@@ -115,14 +118,13 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
     printOrders([currentOrder || order]);
   };
 
-  const handleDelete = async () => {
-    if (!order) return;
+  const handleDelete = () => {
+    if (!order || isDeleting) return;
+    setConfirmDeleteOpen(true);
+  };
 
-    const confirmed = window.confirm(
-      `確定要刪除訂單 ${order.orderNumber} 嗎？\n\n⚠️ 注意：此操作會同步刪除 Google Sheets 的訂單資料，無法從後台復原。刪除不會回補庫存，請管理員自行調整。`
-    );
-
-    if (!confirmed) return;
+  const handleConfirmDelete = async () => {
+    if (!order || isDeleting) return;
 
     setIsDeleting(true);
     try {
@@ -132,6 +134,7 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
         description: result.warning || '訂單已存檔並從清單移除',
       });
 
+      setConfirmDeleteOpen(false);
       handleClose();
       window.dispatchEvent(new Event('orders:reload'));
       if (typeof onOrderStatusUpdate === 'function') {
@@ -462,6 +465,25 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
           </DialogContent>
         </Dialog>
       )}
+
+      <ConfirmActionDialog
+        open={confirmDeleteOpen}
+        title={`確定要刪除訂單 ${activeOrder.orderNumber} 嗎？`}
+        description="此操作會同步刪除 Google Sheets 的訂單資料，無法從後台復原；刪除不會自動回補庫存，請管理員自行調整。"
+        details={
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-xs text-muted-foreground">{activeOrder.orderNumber}</span>
+              <span className="font-semibold tabular-nums">NT$ {activeOrder.total}</span>
+            </div>
+            <div className="font-medium">{activeOrder.customer.name}（{activeOrder.customer.phone}）</div>
+          </div>
+        }
+        confirmLabel="確認刪除"
+        busy={isDeleting}
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={() => void handleConfirmDelete()}
+      />
 
       <HistoricalPriceSetup
         order={activeOrder}

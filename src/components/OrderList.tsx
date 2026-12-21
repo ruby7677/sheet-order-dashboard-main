@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import BatchDeleteConfirmDialog from './BatchDeleteConfirmDialog';
+import ConfirmActionDialog from './ConfirmActionDialog';
 import { fetchOrders, deleteOrder, batchUpdateOrderStatus, batchUpdateOrderPaymentStatus, batchDeleteOrders, clearOrderCache, type BatchDeleteProgress } from '@/services/orderService';
 import { Order, OrderItem } from '@/types/order';
 import { printOrders } from '@/utils/exportUtils';
@@ -38,6 +39,8 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
   // 放在 OrderList 而非工具列：批次處理中取消再重選時，工具列重新掛載仍要保留鎖定
   const [batchLoading, setBatchLoading] = useState(false);
   const [batchDeleteProgress, setBatchDeleteProgress] = useState<BatchDeleteProgress | null>(null);
+  const [pendingDeleteOrder, setPendingDeleteOrder] = useState<Order | null>(null);
+  const [singleDeleting, setSingleDeleting] = useState(false);
   // 分頁相關狀態
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -203,41 +206,35 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
     printOrders(selectedOrderData);
   };
 
-  const handleDeleteOrder = async (orderId: string) => {
-    // 找到要刪除的訂單資訊
-    const orderToDelete = allOrders.find(order => order.id === orderId);
-    const orderNumber = orderToDelete?.orderNumber || orderId;
-
-    // 顯示確認對話框
-    const confirmed = window.confirm(
-      `確定要刪除訂單 ${orderNumber} 嗎？\n\n⚠️ 注意：此操作會同步刪除 Google Sheets 的訂單資料，無法從後台復原。刪除不會回補庫存，請管理員自行調整。`
-    );
-
-    if (!confirmed) {
-      return; // 用戶取消刪除
+  const handleDeleteOrder = (orderId: string) => {
+    const orderToDelete = allOrders.find((order) => order.id === orderId) ?? null;
+    if (orderToDelete) {
+      setPendingDeleteOrder(orderToDelete);
     }
+  };
 
+  const handleConfirmSingleDelete = async () => {
+    if (!pendingDeleteOrder || singleDeleting) return;
+    const orderToDelete = pendingDeleteOrder;
+    const orderNumber = orderToDelete.orderNumber || orderToDelete.id;
+
+    setSingleDeleting(true);
     try {
-      const result = await deleteOrder(orderId,orderToDelete?.revision);
-
-      const description = result.warning||'訂單已存檔並從清單移除';
+      const result = await deleteOrder(orderToDelete.id, orderToDelete.revision);
+      const description = result.warning || '訂單已存檔並從清單移除';
 
       toast({
         title: '成功',
-        description: description,
+        description,
       });
 
-      // 清除選擇的訂單
-      if (selected.includes(orderId)) {
-        const newSelected = selected.filter(id => id !== orderId);
-        onSelectedChange(newSelected);
+      if (selected.includes(orderToDelete.id)) {
+        onSelectedChange(selected.filter((id) => id !== orderToDelete.id));
       }
 
-      // 強制清除快取並重新載入訂單
-      // clearOrderCache();
+      setPendingDeleteOrder(null);
       await reloadOrders(true);
 
-      // 通知父組件訂單已變更，觸發統計數據更新
       if (typeof onOrdersChange === 'function') {
         onOrdersChange();
       }
@@ -248,6 +245,8 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
         description: `刪除訂單 ${orderNumber} 失敗：${error instanceof Error ? error.message : '未知錯誤'}`,
         variant: 'destructive',
       });
+    } finally {
+      setSingleDeleting(false);
     }
   };
 
@@ -470,6 +469,28 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
           onPageChange={handlePageChange}
         />
       )}
+
+      {/* 單筆刪除確認對話框 */}
+      <ConfirmActionDialog
+        open={Boolean(pendingDeleteOrder)}
+        title={`確定要刪除訂單 ${pendingDeleteOrder?.orderNumber ?? ''} 嗎？`}
+        description="此操作會同步刪除 Google Sheets 的訂單資料，無法從後台復原；刪除不會自動回補庫存，請管理員自行調整。"
+        details={
+          pendingDeleteOrder ? (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-xs text-muted-foreground">{pendingDeleteOrder.orderNumber}</span>
+                <span className="font-semibold tabular-nums">NT$ {pendingDeleteOrder.total}</span>
+              </div>
+              <div className="font-medium">{pendingDeleteOrder.customer.name}（{pendingDeleteOrder.customer.phone}）</div>
+            </div>
+          ) : null
+        }
+        confirmLabel="確認刪除"
+        busy={singleDeleting}
+        onCancel={() => setPendingDeleteOrder(null)}
+        onConfirm={() => void handleConfirmSingleDelete()}
+      />
 
       {/* 批次刪除確認對話框 */}
       <BatchDeleteConfirmDialog

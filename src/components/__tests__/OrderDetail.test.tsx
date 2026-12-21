@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Order } from '@/types/order';
 
 const deleteOrder = vi.fn();
@@ -24,18 +24,25 @@ afterEach(() => {
 
 describe('OrderDetail delete', () => {
   it('asks the list to reload instead of writing a sentinel status into it', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     deleteOrder.mockResolvedValue({ success: true, id: order.id, revision: 'b'.repeat(64) });
     const onOrderStatusUpdate = vi.fn();
     const onReload = vi.fn();
     window.addEventListener('orders:reload', onReload);
 
-    render(<OrderDetail order={order} open onClose={vi.fn()} onOrderStatusUpdate={onOrderStatusUpdate} />);
-    fireEvent.click(screen.getByRole('button', { name: /刪除訂單/ }));
+    try {
+      render(<OrderDetail order={order} open onClose={vi.fn()} onOrderStatusUpdate={onOrderStatusUpdate} />);
+      fireEvent.click(screen.getByRole('button', { name: /刪除訂單/ }));
 
-    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
-    window.removeEventListener('orders:reload', onReload);
-    expect(onOrderStatusUpdate).toHaveBeenCalledWith(order.id);
-    expect(onOrderStatusUpdate.mock.calls.flat()).not.toContain('__deleted');
+      const confirmDialog = await screen.findByRole('alertdialog');
+      expect(within(confirmDialog).getByText(/確定要刪除訂單 ORD-1/)).toBeInTheDocument();
+
+      fireEvent.click(within(confirmDialog).getByRole('button', { name: '確認刪除' }));
+
+      await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
+      expect(onOrderStatusUpdate).toHaveBeenCalledWith(order.id);
+      expect(onOrderStatusUpdate.mock.calls.flat()).not.toContain('__deleted');
+    } finally {
+      window.removeEventListener('orders:reload', onReload);
+    }
   });
 });
