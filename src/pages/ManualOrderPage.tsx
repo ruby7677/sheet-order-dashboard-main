@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type { CustomerWithStats } from '@/types/customer';
+import { canonicalizePhone } from '@/services/orderService';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/AuthProvider';
 import ConfirmActionDialog from '@/components/ConfirmActionDialog';
@@ -29,7 +31,13 @@ import {
   validateManualOrderForm,
 } from '@/lib/manualOrderForm';
 
-export default function ManualOrderPage({ onCreated }: { onCreated?: () => void } = {}) {
+interface ManualOrderPageProps {
+  onCreated?: () => void;
+  initialCustomer?: Pick<CustomerWithStats, 'name' | 'phone' | 'normalizedPhone'>;
+}
+
+export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOrderPageProps = {}) {
+  const prefill = useRef(initialCustomer);
   const { user } = useAuth();
   const email = user?.email || user?.username || '';
   const [options, setOptions] = useState<ManualOptions | null>(null);
@@ -90,6 +98,8 @@ export default function ManualOrderPage({ onCreated }: { onCreated?: () => void 
         return;
       }
       try {
+        const customer = prefill.current;
+        prefill.current = undefined;
         if (hasManualPending(email)) {
           if (current) setPending(true);
           const original = await recoverManualDraft(email);
@@ -108,6 +118,9 @@ export default function ManualOrderPage({ onCreated }: { onCreated?: () => void 
             setOriginalQuote({ total: totalAmount, shipping });
             setRestored(true);
           }
+        } else if (customer) {
+          const phone = customer.normalizedPhone ?? canonicalizePhone(customer.phone) ?? customer.phone;
+          setFields({ ...INITIAL_MANUAL_FIELDS, customerName: customer.name, phone: phone.replace(/^\+886/, '0') });
         }
       } catch (e) {
         if (current) setError(e instanceof Error ? e.message : '待確認手抄單讀取失敗');

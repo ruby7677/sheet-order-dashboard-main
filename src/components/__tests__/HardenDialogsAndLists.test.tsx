@@ -1,6 +1,5 @@
-import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Order } from '@/types/order';
 import type { CustomerWithStats } from '@/types/customer';
 import type { DuplicateGroup } from '@/services/orderService';
@@ -16,7 +15,7 @@ vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
 
 import BatchDeleteConfirmDialog from '../BatchDeleteConfirmDialog';
 import DuplicateOrdersDialog from '../DuplicateOrdersDialog';
-import CustomerFilters, { type CustomerFiltersRef } from '../CustomerFilters';
+import CustomerControls from '../CustomerControls';
 import OrderListTable from '../OrderListTable';
 import CustomerList from '../CustomerList';
 import { ReconcileReasonDialog } from '../ReconcileReasonDialog';
@@ -104,30 +103,29 @@ describe('DuplicateOrdersDialog', () => {
   });
 });
 
-describe('CustomerFilters', () => {
-  it('supports search clear button and imperative resetFilters via ref', async () => {
+describe('CustomerControls', () => {
+  it('keeps one search field, clears individual chips and resets the controls', async () => {
     fetchCustomers.mockResolvedValue([]);
-    const onFilterChange = vi.fn();
-    const ref = createRef<CustomerFiltersRef>();
-
-    render(<CustomerFilters ref={ref} onFilterChange={onFilterChange} />);
+    const onChange = vi.fn();
+    const onReset = vi.fn();
+    const props = { onChange, onReset, total: 0, refreshTrigger: 0, onRefresh: vi.fn() };
+    const view = render(<CustomerControls {...props} resetKey={0} filters={{ search: '測試', purchaseCount: '1' }} />);
+    const input = screen.getByLabelText('快速搜尋客戶');
+    expect(input).toHaveValue('測試');
+    fireEvent.change(input, { target: { value: '範例' } });
+    fireEvent.submit(input.closest('form')!);
+    expect(onChange).toHaveBeenCalledWith({ search: '範例' });
+    fireEvent.click(screen.getByLabelText('清除快速搜尋'));
+    expect(onChange).toHaveBeenLastCalledWith({ search: '' });
+    fireEvent.click(screen.getByLabelText('清除購買 1 次'));
+    expect(onChange).toHaveBeenLastCalledWith({ purchaseCount: undefined });
+    fireEvent.click(screen.getByText('清除全部'));
+    expect(onReset).toHaveBeenCalledOnce();
+    view.rerender(<CustomerControls {...props} resetKey={1} filters={{}} />);
+    expect(screen.getByLabelText('快速搜尋客戶')).toHaveValue('');
+    fireEvent.click(screen.getByText('篩選'));
     await waitFor(() => expect(fetchCustomers).toHaveBeenCalled());
-
-    const input = screen.getByLabelText('搜尋客戶') as HTMLInputElement;
-    fireEvent.change(input, { target: { value: '王小明' } });
-    fireEvent.submit(input.closest('form') as HTMLFormElement);
-    expect(onFilterChange).toHaveBeenLastCalledWith(expect.objectContaining({ search: '王小明' }));
-
-    fireEvent.click(screen.getByRole('button', { name: '清除客戶搜尋' }));
-    expect(input.value).toBe('');
-    expect(onFilterChange).toHaveBeenLastCalledWith(expect.objectContaining({ search: '' }));
-
-    fireEvent.change(input, { target: { value: '陳大明' } });
-    act(() => { ref.current?.resetFilters(); });
-    expect(input.value).toBe('');
-    expect(onFilterChange).toHaveBeenLastCalledWith({
-      region: '所有地區', purchaseCount: undefined, purchasedItem: '所有商品', search: '',
-    });
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
   });
 });
 

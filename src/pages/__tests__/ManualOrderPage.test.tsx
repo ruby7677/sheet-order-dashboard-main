@@ -71,3 +71,24 @@ it('retries failed options and checks for a pending draft before allowing a new 
   expect(screen.queryByRole('alert')).toBeNull();
   expect(mock.submit).not.toHaveBeenCalled();
 });
+
+it('prefills only customer contact fields once and keeps edits across settings reloads', async () => {
+  render(<ManualOrderPage initialCustomer={{ name: '合成客戶', phone: '+886900000000', normalizedPhone: '+886900000000' }} />);
+  await screen.findByLabelText('合成商品數量');
+  expect(screen.getByLabelText('客戶姓名')).toHaveValue('合成客戶');
+  expect(screen.getByLabelText('電話')).toHaveValue('0900000000');
+  expect(screen.getByLabelText('詳細地址與門牌')).toHaveValue('');
+  fireEvent.change(screen.getByLabelText('客戶姓名'), { target: { value: '收件人' } });
+  fireEvent.click(screen.getByRole('button', { name: '重新讀取設定' }));
+  await screen.findByRole('button', { name: '重新讀取設定' });
+  expect(screen.getByLabelText('客戶姓名')).toHaveValue('收件人');
+});
+
+it('never mixes a selected customer with an unresolved manual order', async () => {
+  mock.pending.mockReturnValue(true);
+  render(<ManualOrderPage initialCustomer={{ name: '合成客戶', phone: '0900000000' }} />);
+  await screen.findByText(/上一張結果尚待確認/);
+  expect(screen.getByLabelText('客戶姓名')).toHaveValue('');
+  expect(screen.getByLabelText('電話')).toHaveValue('');
+  expect(mock.submit).not.toHaveBeenCalled();
+});

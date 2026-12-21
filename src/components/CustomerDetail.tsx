@@ -1,4 +1,7 @@
 import React from 'react';
+import { Sheet, SheetContent } from '@/components/ui/sheet';
+import { useIsMobile } from '@/hooks/use-mobile';
+import { canonicalizePhone } from '@/services/orderService';
 import {
   Dialog,
   DialogContent,
@@ -17,29 +20,35 @@ interface CustomerDetailProps {
   customer: CustomerWithStats | null;
   open: boolean;
   onClose: () => void;
+  onCreateOrder?: (customer: CustomerWithStats) => void;
 }
 
-const CustomerDetail: React.FC<CustomerDetailProps> = ({ customer, open, onClose }) => {
+const CustomerDetail: React.FC<CustomerDetailProps> = ({ customer, open, onClose, onCreateOrder }) => {
+  const mobile = useIsMobile();
   if (!customer) {return null;}
 
-  return (
-    <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+  const phone = customer.normalizedPhone === null ? null : canonicalizePhone(customer.normalizedPhone ?? customer.phone);
+  const content = (
+      <>
+        <DialogHeader className="pr-10 [overflow-wrap:anywhere]">
           <DialogTitle className="text-xl font-bold">{customer.name} 的客戶資料</DialogTitle>
           <DialogDescription>
             客戶詳細資訊和訂單歷史
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-6 py-4">
+        <div className="min-h-0 space-y-6 overflow-y-auto overscroll-contain py-2 [overflow-wrap:anywhere]">
           {/* 客戶基本資訊 */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="flex items-center space-x-2">
               <Phone className="h-4 w-4 text-muted-foreground" />
               <span className="font-medium">電話：</span>
-              <span>{customer.phone}</span>
-              {customer.normalizedPhone === null && <span className="text-xs text-amber-700 dark:text-amber-300">格式待核對</span>}
+              {phone ? (
+                <a href={`tel:${phone}`} className="inline-flex min-h-11 items-center font-medium text-primary underline">
+                  {customer.phone}
+                </a>
+              ) : <span>{customer.phone}</span>}
+              {!phone && <span className="text-xs text-amber-700 dark:text-amber-300">格式待核對</span>}
             </div>
             <div className="flex items-center space-x-2">
               <MapPin className="h-4 w-4 text-muted-foreground" />
@@ -92,10 +101,25 @@ const CustomerDetail: React.FC<CustomerDetailProps> = ({ customer, open, onClose
           </section>
         </div>
 
-        <DialogFooter>
-          <Button onClick={onClose}>關閉</Button>
+        <DialogFooter className="gap-2">
+          <Button variant="outline" className="min-h-11" onClick={onClose}>關閉</Button>
+          {onCreateOrder && (
+            <Button className="min-h-11" onClick={() => onCreateOrder(customer)}>以此客戶開手抄單</Button>
+          )}
         </DialogFooter>
-      </DialogContent>
+      </>
+  );
+
+  const onOpenChange = (isOpen: boolean) => { if (!isOpen) onClose(); };
+  return mobile ? (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="bottom" className="flex max-h-[92dvh] flex-col rounded-t-xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        {content}
+      </SheetContent>
+    </Sheet>
+  ) : (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[90vh] max-w-3xl flex-col">{content}</DialogContent>
     </Dialog>
   );
 };

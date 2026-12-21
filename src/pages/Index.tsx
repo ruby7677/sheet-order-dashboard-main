@@ -9,9 +9,8 @@ const LazyPageFallback = <div className="p-8 text-center text-sm text-muted-fore
 
 import { Button } from '@/components/ui/button';
 import Dashboard from '@/components/Dashboard';
-import CustomerDashboard from '@/components/CustomerDashboard';
+import CustomerControls from '@/components/CustomerControls';
 import OrderFilters, { OrderFiltersRef } from '@/components/OrderFilters';
-import CustomerFilters, { CustomerFiltersRef } from '@/components/CustomerFilters';
 import OrderList from '@/components/OrderList';
 import CustomerList from '@/components/CustomerList';
 import OrderDetail from '@/components/OrderDetail';
@@ -77,12 +76,12 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
   const [selected, setSelected] = useState<string[]>([]);
 
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerWithStats | null>(null);
-  const [isCustomerDetailOpen, setIsCustomerDetailOpen] = useState(false);
-  const [customerFilters, setCustomerFilters] = useState<CustomerFilterCriteria>({
-    region: '',
-    purchasedItem: '',
-    search: '',
-  });
+  const [manualCustomer, setManualCustomer] = useState<Pick<CustomerWithStats, 'name' | 'phone' | 'normalizedPhone'>>();
+  const [customerFilters, setCustomerFilters] = useState<CustomerFilterCriteria>({});
+  useEffect(() => {
+    if (pageMode !== 'manual') setManualCustomer(undefined);
+    if (pageMode !== 'customers') setSelectedCustomer(null);
+  }, [pageMode]);
   const [customerDashboardRefreshTrigger, setCustomerDashboardRefreshTrigger] = useState(0);
 
   const [resetKey, setResetKey] = useState(0);
@@ -102,7 +101,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
   >(null);
   const [orderTotal, setOrderTotal] = useState(0);
   const [filteredOrderCount, setFilteredOrderCount] = useState(0);
-  const [customerStats, setCustomerStats] = useState({ total: 0, active: 0, filteredTotal: 0 });
+  const [customerStats, setCustomerStats] = useState({ total: 0, filteredTotal: 0 });
   const [dashboardRefreshTrigger, setDashboardRefreshTrigger] = useState(0);
   const { toast } = useToast();
 
@@ -113,7 +112,6 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
   const [isAutoAlert, setIsAutoAlert] = useState(false);
 
   const orderFiltersRef = useRef<OrderFiltersRef>(null);
-  const customerFiltersRef = useRef<CustomerFiltersRef>(null);
 
   const refreshOrderStats = async () => {
     try {
@@ -187,11 +185,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
     try {
       const allCustomers = await fetchCustomers();
       const nextStats = getCustomerStats(allCustomers);
-      setCustomerStats({
-        total: nextStats.total,
-        active: allCustomers.filter((customer) => customer.purchaseCount > 0).length,
-        filteredTotal: nextStats.total,
-      });
+      setCustomerStats(prev => ({ ...prev, total: nextStats.total }));
     } catch (error) {
       console.error('Failed to update customer stats:', error);
     }
@@ -244,14 +238,10 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
     setCustomerFilters((prev) => ({ ...prev, ...newFilters }));
   };
 
-  const handleCustomerClick = (customer: CustomerWithStats) => {
-    setSelectedCustomer(customer);
-    setIsCustomerDetailOpen(true);
-  };
-
-  const handleCloseCustomerDetail = () => {
-    setIsCustomerDetailOpen(false);
+  const startCustomerOrder = ({ name, phone, normalizedPhone }: CustomerWithStats) => {
+    setManualCustomer({ name, phone, normalizedPhone });
     setSelectedCustomer(null);
+    setPageMode('manual');
   };
 
   const handleCustomersChange = () => {
@@ -262,11 +252,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
 
   const handleResetCustomerFilters = () => {
     setResetKey(key => key + 1);
-    if (customerFiltersRef.current) {
-      customerFiltersRef.current.resetFilters();
-    } else {
-      setCustomerFilters({ region: '', purchasedItem: '', search: '' });
-    }
+    setCustomerFilters({});
   };
 
   const handleCustomerTotalCountChange = (total: number) => {
@@ -435,24 +421,20 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
         {pageMode === 'customers' && (
           <>
             <h1 className="sr-only">客戶資料</h1>
-            <CompactControlPanel
+            <CustomerControls
+              filters={customerFilters}
+              total={customerStats.filteredTotal}
+              refreshTrigger={customerDashboardRefreshTrigger}
+              resetKey={resetKey}
               onRefresh={handleCustomersChange}
-              statsComponent={<CustomerDashboard refreshTrigger={customerDashboardRefreshTrigger} compact />}
-              filtersComponent={
-                <CustomerFilters ref={customerFiltersRef} onFilterChange={handleCustomerFilterChange} />
-              }
-              onResetFilters={handleResetCustomerFilters}
-              actionButtons={null}
-              totalItems={customerStats.filteredTotal}
-              selectedCount={0}
-              itemType="客戶"
-              defaultExpanded={false}
+              onChange={handleCustomerFilterChange}
+              onReset={handleResetCustomerFilters}
             />
 
             <CustomerList
               onResetFilters={handleResetCustomerFilters}
               filters={customerFilters}
-              onCustomerClick={handleCustomerClick}
+              onCustomerClick={setSelectedCustomer}
               refreshTrigger={customerDashboardRefreshTrigger}
               onCustomersChange={handleCustomersChange}
               onTotalCountChange={handleCustomerTotalCountChange}
@@ -460,8 +442,9 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
 
             <CustomerDetail
               customer={selectedCustomer}
-              open={isCustomerDetailOpen}
-              onClose={handleCloseCustomerDetail}
+              open={!!selectedCustomer}
+              onCreateOrder={startCustomerOrder}
+              onClose={() => setSelectedCustomer(null)}
             />
           </>
         )}
@@ -470,6 +453,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
           {pageMode === 'operations' && <OrderOperationsPage />}
           {pageMode === 'manual' && (
             <ManualOrderPage
+              initialCustomer={manualCustomer}
               onCreated={() => {
                 handleOrdersChange();
                 if (hasLoadedCustomerStatsRef.current) {
