@@ -144,7 +144,7 @@ const AdminPageShell: React.FC<AdminPageShellProps> = ({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="h-11 w-11 shrink-0"
+                className="h-11 w-11 shrink-0 md:hidden"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="開啟選單"
                 aria-expanded={mobileMenuOpen}

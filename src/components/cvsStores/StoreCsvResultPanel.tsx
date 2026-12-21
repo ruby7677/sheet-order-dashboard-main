@@ -49,7 +49,7 @@ export const StoreCsvResultPanel: React.FC<StoreCsvResultPanelProps> = ({
         </p>
       </div>
       {validation.prepared.ok ? (
-        <Badge className="bg-green-600 text-white hover:bg-green-600">
+        <Badge className="bg-green-700 text-white hover:bg-green-700 dark:bg-green-200 dark:text-green-950 dark:hover:bg-green-200">
           <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
           格式檢查通過
         </Badge>

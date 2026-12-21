@@ -240,49 +240,8 @@
   background-color: color-mix(in srgb, var(--color-overlay) 80%, transparent);
 }
 
-@utility bg-overlay {
-  background-color: var(--color-overlay);
-}
-
-/* Tailwind V4 邊框修復實用類別 */
-@utility border-default {
-  border-color: var(--color-border);
-}
-
-/* Divide utilities - handled by base layer */
-
-@utility ring-default {
-  --tw-ring-color: var(--color-ring);
-}
-
-/* 透明度修復 */
-@utility bg-transparent-safe {
-  background-color: transparent;
-}
-
 @utility border-transparent-safe {
   border-color: transparent;
-}
-
-/* Tailwind V4 邊框顏色修復（仍有呼叫端使用，保留原色碼） */
-@utility border-blue-400 {
-  border-color: #60a5fa;
-}
-
-@utility border-blue-200 {
-  border-color: #dbeafe;
-}
-
-@utility border-purple-200 {
-  border-color: #e9d5ff;
-}
-
-@utility border-orange-400 {
-  border-color: #fb923c;
-}
-
-@utility border-green-400 {
-  border-color: #4ade80;
 }
 
 @keyframes accordion-down {

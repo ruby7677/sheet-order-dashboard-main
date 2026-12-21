@@ -7,8 +7,6 @@ import {
   BarChart3,
   RefreshCw,
   RotateCcw,
-  Eye,
-  EyeOff,
 } from 'lucide-react';
 import {
   Collapsible,
@@ -70,9 +68,9 @@ const CompactControlPanel: React.FC<CompactControlPanelProps> = ({
 
           {/* 控制按鈕、結果計數與桌面操作鈕 */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {onRefresh && (
-                <Button type="button" variant="outline" size="icon" className="size-11 lg:size-8"
+                <Button type="button" variant="outline" size="icon" className="size-11 lg:size-9"
                   aria-label="重新整理" title="重新整理" onClick={onRefresh}>
                   <RefreshCw className="size-4" />
                 </Button>
@@ -85,19 +83,14 @@ const CompactControlPanel: React.FC<CompactControlPanelProps> = ({
                     variant="ghost"
                     size="sm"
                     className={cn(
-                      'h-11 min-h-[44px] px-2.5 text-sm transition-colors sm:h-8 sm:min-h-0 sm:text-xs',
+                      'h-11 gap-1 px-2 text-sm lg:h-9 lg:px-3 lg:text-xs',
                       isStatsExpanded
-                        ? 'border border-blue-200 bg-blue-100 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200'
-                        : 'border border-transparent text-blue-600 hover:border-blue-200 hover:bg-blue-50 dark:text-blue-300 dark:hover:border-blue-800 dark:hover:bg-blue-950/40'
+                        ? 'border border-primary/40 bg-accent text-accent-foreground'
+                        : 'border border-input bg-background hover:bg-accent'
                     )}
                   >
-                    <BarChart3 className="mr-1 h-3.5 w-3.5" />
+                    <BarChart3 className="h-3.5 w-3.5" />
                     統計
-                    {isStatsExpanded ? (
-                      <EyeOff className="ml-1 h-3.5 w-3.5" />
-                    ) : (
-                      <Eye className="ml-1 h-3.5 w-3.5" />
-                    )}
                   </Button>
                 </CollapsibleTrigger>
               </Collapsible>
@@ -110,13 +103,13 @@ const CompactControlPanel: React.FC<CompactControlPanelProps> = ({
                     variant="ghost"
                     size="sm"
                     className={cn(
-                      'h-11 min-h-[44px] px-2.5 text-sm transition-colors sm:h-8 sm:min-h-0 sm:text-xs',
+                      'h-11 gap-1 px-2 text-sm lg:h-9 lg:px-3 lg:text-xs',
                       isFiltersExpanded || activeFilterCount > 0
-                        ? 'border border-purple-200 bg-purple-100 text-purple-700 dark:border-purple-800 dark:bg-purple-950/60 dark:text-purple-200'
-                        : 'border border-transparent text-purple-600 hover:border-purple-200 hover:bg-purple-50 dark:text-purple-300 dark:hover:border-purple-800 dark:hover:bg-purple-950/40'
+                        ? 'border border-primary/40 bg-accent text-accent-foreground'
+                        : 'border border-input bg-background hover:bg-accent'
                     )}
                   >
-                    <Filter className="mr-1 h-3.5 w-3.5" />
+                    <Filter className="h-3.5 w-3.5" />
                     篩選
                     {activeFilterCount > 0 && (
                       <Badge
@@ -126,17 +119,12 @@ const CompactControlPanel: React.FC<CompactControlPanelProps> = ({
                         {activeFilterCount}
                       </Badge>
                     )}
-                    {isFiltersExpanded ? (
-                      <EyeOff className="ml-1 h-3.5 w-3.5" />
-                    ) : (
-                      <Eye className="ml-1 h-3.5 w-3.5" />
-                    )}
                   </Button>
                 </CollapsibleTrigger>
               </Collapsible>
 
               {/* 結果計數 */}
-              <div className="flex items-center gap-2 text-xs">
+              <div className="hidden items-center gap-2 text-xs sm:flex">
                 <Badge variant="secondary" className="h-6 px-2 text-xs font-medium tabular-nums">
                   {totalItems} 筆{itemType}
                 </Badge>
@@ -174,10 +162,10 @@ const CompactControlPanel: React.FC<CompactControlPanelProps> = ({
       {/* 統計摺疊區 */}
       <Collapsible open={isStatsExpanded} onOpenChange={setIsStatsExpanded}>
         <CollapsibleContent className="space-y-1">
-          <Card className="border-blue-200/60 bg-blue-50/40 dark:border-blue-900/60 dark:bg-muted/40 shadow-sm">
+          <Card className="border-border bg-card shadow-sm">
             <CardContent className="p-3">
               <div className="mb-2 flex items-center justify-between">
-                <h3 className="flex items-center gap-1 text-sm font-medium text-blue-700 dark:text-blue-300">
+                <h3 className="flex items-center gap-1 text-sm font-medium text-foreground">
                   <BarChart3 className="h-4 w-4" />
                   統計資訊
                 </h3>
@@ -191,7 +179,7 @@ const CompactControlPanel: React.FC<CompactControlPanelProps> = ({
       {/* 進階篩選摺疊區（維持掛載保留輸入狀態） */}
       <Collapsible open={isFiltersExpanded} onOpenChange={toggleFilters}>
         <CollapsibleContent forceMount={filtersMounted || undefined} hidden={!isFiltersExpanded} className="space-y-1">
-          <Card className="border-purple-200/60 bg-purple-50/30 dark:border-purple-900/60 dark:bg-muted/40 shadow-sm">
+          <Card className="border-border bg-card shadow-sm">
             <CardContent className="p-3">
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="flex items-center gap-1 text-sm font-medium text-foreground">
@@ -202,11 +190,11 @@ const CompactControlPanel: React.FC<CompactControlPanelProps> = ({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-11 min-h-[44px] px-2.5 text-xs text-purple-700 hover:bg-purple-100 dark:text-purple-300 dark:hover:bg-purple-950/60 transition-colors sm:h-7 sm:min-h-0"
+                  className="h-11 min-h-[44px] px-2.5 text-xs text-foreground hover:bg-accent lg:h-9 lg:min-h-0"
                   onClick={onResetFilters}
                   disabled={!onResetFilters}
                 >
-                  <RotateCcw className="mr-1 h-3.5 w-3.5" />
+                  <RotateCcw className="h-3.5 w-3.5" />
                   重置
                 </Button>
               </div>

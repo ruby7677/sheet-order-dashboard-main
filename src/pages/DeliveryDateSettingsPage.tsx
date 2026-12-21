@@ -143,7 +143,7 @@ const DeliveryDateSettingsPage: React.FC = () => {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 text-green-600" />
+                <CheckCircle2 className="h-5 w-5 text-green-700 dark:text-green-400" />
                 已儲存的設定
               </CardTitle>
             </CardHeader>
