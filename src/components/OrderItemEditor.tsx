@@ -328,7 +328,7 @@ const OrderItemEditor: React.FC<OrderItemEditorProps> = ({
     if (!open) return null;
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="shrink-0 flex items-center gap-2 border-b px-4 py-3 pr-14 sm:px-6">
+        <div className="shrink-0 flex items-center gap-2 border-b px-4 py-3 sm:px-6">
           <Button
             type="button"
             variant="ghost"

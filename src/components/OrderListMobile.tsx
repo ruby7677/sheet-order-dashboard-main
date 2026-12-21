@@ -253,7 +253,7 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
                     <span className="font-mono text-sm text-muted-foreground">{order.customer.phone}</span>
                   )}
                   {isDuplicatePhone && (
-                    <span title="重複電話號碼" className="inline-flex items-center text-destructive">
+                    <span role="img" aria-label="重複電話號碼" title="重複電話號碼" className="inline-flex items-center text-destructive">
                       <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
                     </span>
                   )}

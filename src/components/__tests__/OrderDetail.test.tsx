@@ -128,6 +128,11 @@ describe('OrderDetail item action state', () => {
 
     expect(screen.getByRole('button', { name: '編輯商品' })).toBeEnabled();
     expect(screen.queryByText(/不可修改商品|待核對操作/)).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '變更款項狀態' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: '編輯商品' }));
+    expect(screen.queryByRole('button', { name: '關閉' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '返回詳情' }));
+    expect(screen.getByRole('button', { name: '編輯商品' })).toBeEnabled();
   });
 
   it('歷史訂單處於待核對或唯讀狀態時，按鈕顯示反灰「編輯商品」而非「確認成交單價」', () => {

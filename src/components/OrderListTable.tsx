@@ -175,7 +175,7 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
                           {order.customer.phone}
                         </span>
                         {isDuplicatePhone && (
-                          <span title="重複電話號碼" className="inline-flex text-destructive">
+                          <span role="img" aria-label="重複電話號碼" title="重複電話號碼" className="inline-flex text-destructive">
                             <AlertTriangle className="h-3 w-3 flex-shrink-0" />
                           </span>
                         )}

@@ -36,14 +36,14 @@ export function getStockStatusValue(label: string): StockStatus {
 /**
  * 獲取狀態對應的樣式類別
  */
-export function getStockStatusVariant(status: string): 'default' | 'secondary' | 'destructive' {
+export function getStockStatusVariant(status: string): 'success' | 'warning' | 'danger' | 'secondary' {
   switch (status) {
     case 'in_stock':
-      return 'default'; // 綠色
+      return 'success';
     case 'low_stock':
-      return 'secondary'; // 黃色
+      return 'warning';
     case 'out_of_stock':
-      return 'destructive'; // 紅色
+      return 'danger';
     default:
       return 'secondary';
   }

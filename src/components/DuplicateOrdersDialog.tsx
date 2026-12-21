@@ -125,6 +125,7 @@ const DuplicateOrdersDialog: React.FC<DuplicateOrdersDialogProps> = ({
                       <div
                         key={order.id}
                         role={onOrderClick ? 'button' : undefined}
+                        aria-label={onOrderClick ? `查看詳情 ${order.orderNumber}，${order.customerName}，${order.customerPhone}` : undefined}
                         tabIndex={onOrderClick ? 0 : undefined}
                         className={`flex flex-col gap-2.5 p-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between ${
                           onOrderClick
@@ -163,18 +164,9 @@ const DuplicateOrdersDialog: React.FC<DuplicateOrdersDialogProps> = ({
                             訂單 #{orderIndex + 1}
                           </span>
                           {onOrderClick && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="h-10 px-3 text-xs sm:h-8"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onOrderClick(order.id);
-                              }}
-                            >
+                            <span className="inline-flex h-11 items-center rounded-md border bg-background px-3 text-sm font-medium">
                               查看詳情
-                            </Button>
+                            </span>
                           )}
                         </div>
                       </div>

@@ -91,7 +91,9 @@ describe('DuplicateOrdersDialog', () => {
     render(<DuplicateOrdersDialog isOpen onClose={vi.fn()} duplicateGroups={groups} onOrderClick={onOrderClick} />);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByRole('button', { name: '查看詳情' })[0]);
+    const firstRow = screen.getByRole('button', { name: /查看詳情 ORD-101/ });
+    expect(firstRow.querySelector('button, [role="button"]')).toBeNull();
+    fireEvent.click(within(firstRow).getByText('查看詳情'));
     expect(onOrderClick).toHaveBeenCalledTimes(1);
     expect(onOrderClick).toHaveBeenCalledWith('d1');
 

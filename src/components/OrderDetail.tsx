@@ -438,6 +438,7 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
       {isMobile ? (
         <Sheet open={open} onOpenChange={(next) => { if (!next) handleClose(); }}>
           <SheetContent
+            showCloseButton={!isEditingItems}
             side="bottom"
             className="flex h-[92dvh] flex-col gap-0 rounded-t-2xl p-0"
           >
@@ -446,7 +447,7 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
         </Sheet>
       ) : (
         <Dialog open={open} onOpenChange={(next) => { if (!next) handleClose(); }}>
-          <DialogContent className="flex max-h-[90dvh] flex-col gap-0 p-0 sm:max-w-[640px]">
+          <DialogContent showCloseButton={!isEditingItems} className="flex max-h-[90dvh] flex-col gap-0 p-0 sm:max-w-[640px]">
             {innerContent}
           </DialogContent>
         </Dialog>
