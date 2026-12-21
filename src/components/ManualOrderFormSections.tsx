@@ -30,7 +30,9 @@ export const ManualOrderProductsSection: React.FC<ManualOrderProductsSectionProp
   totalUnits,
   subtotal,
   onSetQuantity,
-}) => (
+}) => {
+  const [emptyId, setEmptyId] = React.useState<string | null>(null);
+  return (
   <section className="rounded-lg border bg-card p-4 sm:p-6">
     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-lg font-semibold">1. 商品與數量</h2>
@@ -63,6 +65,11 @@ export const ManualOrderProductsSection: React.FC<ManualOrderProductsSectionProp
                 <p className="mt-1 text-sm text-muted-foreground tabular-nums">
                   NT$ {product.price}／{product.unit || '條'} · 庫存 {product.stock_quantity}
                 </p>
+                {!soldOut && qty >= maxLimit && (
+                  <p role="status" className="mt-1 text-sm text-muted-foreground">
+                    {qty > maxLimit ? '已超過上限' : '已達上限'} {maxLimit} {product.unit || '條'}
+                  </p>
+                )}
               </div>
               <div className="flex items-center gap-1.5">
                 <Button
@@ -85,8 +92,12 @@ export const ManualOrderProductsSection: React.FC<ManualOrderProductsSectionProp
                   min={0}
                   max={maxLimit}
                   disabled={soldOut}
-                  value={qty}
-                  onChange={(event) => onSetQuantity(product.id, 100, Number(event.target.value) || 0)}
+                  value={emptyId === product.id && qty === 0 ? '' : qty}
+                  onChange={(event) => {
+                    setEmptyId(event.target.value === '' ? product.id : null);
+                    onSetQuantity(product.id, maxLimit, Number(event.target.value));
+                  }}
+                  onBlur={() => setEmptyId(null)}
                 />
                 <Button
                   type="button"
@@ -107,6 +118,7 @@ export const ManualOrderProductsSection: React.FC<ManualOrderProductsSectionProp
     )}
   </section>
 );
+};
 
 interface ManualOrderDeliverySectionProps {
   fields: ManualOrderFields;

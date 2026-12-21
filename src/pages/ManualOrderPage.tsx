@@ -33,6 +33,10 @@ export default function ManualOrderPage({ onCreated }: { onCreated?: () => void 
   const { user } = useAuth();
   const email = user?.email || user?.username || '';
   const [options, setOptions] = useState<ManualOptions | null>(null);
+  const [optionsLoading, setOptionsLoading] = useState(true);
+  const [optionsError, setOptionsError] = useState('');
+  const [optionsVersion, setOptionsVersion] = useState(0);
+  const reloadOptions = () => setOptionsVersion((version) => version + 1);
   const [fields, setFields] = useState<ManualOrderFields>(INITIAL_MANUAL_FIELDS);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [sendSms, setSendSms] = useState(false);
@@ -69,18 +73,23 @@ export default function ManualOrderPage({ onCreated }: { onCreated?: () => void 
     }
   };
 
-  async function loadOptions() {
-    const value = await getManualOptions();
-    setOptions(value);
-    return value;
-  }
-
   useEffect(() => {
     let current = true;
     const boot = async () => {
+      setOptionsLoading(true);
+      setOptionsError('');
       try {
         const value = await getManualOptions();
-        if (current) setOptions(value);
+        if (!current) return;
+        setOptions(value);
+      } catch (e) {
+        if (current) {
+          setOptionsError(e instanceof Error && e.message ? e.message : '設定讀取失敗');
+          setOptionsLoading(false);
+        }
+        return;
+      }
+      try {
         if (hasManualPending(email)) {
           if (current) setPending(true);
           const original = await recoverManualDraft(email);
@@ -101,7 +110,9 @@ export default function ManualOrderPage({ onCreated }: { onCreated?: () => void 
           }
         }
       } catch (e) {
-        if (current) setError(e instanceof Error ? e.message : '設定讀取失敗');
+        if (current) setError(e instanceof Error ? e.message : '待確認手抄單讀取失敗');
+      } finally {
+        if (current) setOptionsLoading(false);
       }
     };
     void boot();
@@ -109,7 +120,7 @@ export default function ManualOrderPage({ onCreated }: { onCreated?: () => void 
       current = false;
       storeRequest.current?.abort();
     };
-  }, [email]);
+  }, [email, optionsVersion]);
 
   useEffect(() => {
     if (!pending) return;
@@ -151,7 +162,7 @@ export default function ManualOrderPage({ onCreated }: { onCreated?: () => void 
         : 100;
   const total = subtotal + shipping;
   const availableDates = getAvailableManualDates(options, fields.deliveryMethod);
-  const disabled = busy || (pending && restored);
+  const disabled = busy || optionsLoading || (pending && restored);
 
   const setProductQuantity = (productId: string, maxLimit: number, next: number) => {
     const clamped = Math.max(0, Math.min(maxLimit, Number.isFinite(next) ? Math.floor(next) : 0));
@@ -221,11 +232,7 @@ export default function ManualOrderPage({ onCreated }: { onCreated?: () => void 
       } else {
         setOriginalQuote(null);
         setRestored(false);
-        try {
-          await loadOptions();
-        } catch {
-          /* Retain input and error. */
-        }
+        reloadOptions();
       }
     } finally {
       setBusy(false);
@@ -288,7 +295,7 @@ export default function ManualOrderPage({ onCreated }: { onCreated?: () => void 
       setStoreQuery('');
       setStores([]);
       setOptions(null);
-      await loadOptions();
+      reloadOptions();
     } catch (e) {
       report(e instanceof Error ? e.message : '設定讀取失敗');
     }
@@ -310,12 +317,16 @@ export default function ManualOrderPage({ onCreated }: { onCreated?: () => void 
         <Button
           variant="outline"
           className="min-h-11 shrink-0"
-          disabled={disabled}
-          onClick={() => loadOptions().catch((e) => report(e.message))}
+          disabled={disabled || review}
+          onClick={reloadOptions}
         >
-          重新讀取設定
+          {optionsLoading ? '讀取中…' : optionsError ? '立即重試' : '重新讀取設定'}
         </Button>
       </header>
+
+      {optionsError && (
+        <p role="alert" className="text-sm text-destructive">設定讀取失敗，請重試。{optionsError}</p>
+      )}
 
       {error && (
         <div
@@ -354,7 +365,7 @@ export default function ManualOrderPage({ onCreated }: { onCreated?: () => void 
 
       {options?.readOnly && <p role="status">手抄單尚未啟用，目前只能查看設定。</p>}
 
-      <form
+      {(!optionsError || options) && <form
         onSubmit={(event) => {
           event.preventDefault();
           if (pending && restored) {
@@ -447,11 +458,11 @@ export default function ManualOrderPage({ onCreated }: { onCreated?: () => void 
           pending={pending}
           review={review}
           busy={busy}
-          submitDisabled={busy || (!pending && (!options || options.readOnly))}
+          submitDisabled={busy || optionsLoading || (!pending && (!options || options.readOnly))}
           onConfirmSave={() => void save()}
           onBackToEdit={() => setReview(false)}
         />
-      </form>
+      </form>}
 
       <ConfirmActionDialog
         open={confirmDiscardOpen}

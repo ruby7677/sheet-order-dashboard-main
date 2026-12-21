@@ -45,3 +45,29 @@ describe('manual form',()=>{
   expect(screen.getByText('合成商品 × 2 條')).toBeTruthy();
  });
 });
+it('caps typed quantities at stock and allows blank editing until blur', async () => {
+  render(<ManualOrderPage />);
+  const quantity = await screen.findByLabelText('合成商品數量');
+  fireEvent.change(quantity, { target: { value: '55' } });
+  expect(quantity).toHaveValue(20);
+  expect(screen.getByText(/已達上限 20/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: '增加 合成商品 數量' })).toBeDisabled();
+  fireEvent.change(quantity, { target: { value: '' } });
+  expect(quantity).toHaveValue(null);
+  expect(screen.queryByText(/已選 20 份/)).toBeNull();
+  fireEvent.blur(quantity);
+  expect(quantity).toHaveValue(0);
+});
+
+it('retries failed options and checks for a pending draft before allowing a new order', async () => {
+  mock.get.mockRejectedValueOnce(new Error('暫時無法連線'));
+  mock.pending.mockReturnValue(true);
+  render(<ManualOrderPage />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('暫時無法連線');
+  expect(screen.queryByText('設定載入中…')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '立即重試' }));
+  await screen.findByLabelText('合成商品數量');
+  expect(mock.recover).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(mock.submit).not.toHaveBeenCalled();
+});
