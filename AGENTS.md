@@ -6,14 +6,14 @@
 
 | 範圍 | 路徑 | 重點 |
 |---|---|---|
-| 前端 Dashboard | `src/App.tsx`、`src/routes/adminRoutes.tsx`、`src/services/`、`src/components/` | React 18＋TypeScript＋Vite 7（`@vitejs/plugin-react-swc`）＋Tailwind CSS v4＋shadcn/ui（Radix UI）＋Recharts；TanStack Query 管伺服器狀態、React Context 管認證；ErrorBoundary 包裝應用。 |
+| 前端 Dashboard | `src/App.tsx`、`src/routes/adminRoutes.tsx`、`src/services/`、`src/components/` | React 18＋TypeScript＋Vite 7（`@vitejs/plugin-react-swc`）＋Tailwind CSS v4＋shadcn/ui（Radix UI）；React Context 管認證，ErrorBoundary 包裝應用。 |
 | Pages 代理層 | `functions/api/[[path]].ts` | 生產環境透過 service binding `env.ADMIN_API` 將 `/api` 轉發至 Workers API。 |
 | Workers API | `sheet-order-api/src/`、`sheet-order-api/wrangler.jsonc` | Hono＋chanfana（OpenAPI）；使用 KV（`CACHE_KV`）、D1（`CATALOG_DB`）、R2（`PRODUCT_IMAGES`）；支援現代化 REST 與 PHP 相容端點。 |
 | 傳統 PHP 端點 | `api/` | Google Sheets 整合用舊 PHP 端點；調整前先核對 `src/services/`。注意：後台 Worker 也會呼叫前台倉庫 `D:\xampp\htdocs\lopokao\api\`（如 `order_reconciliation.php`），那是另一份程式，兩邊不可混為同一份。 |
 
 ### API 路由、代理與資料流
 - **同源 `/api` 統一入口**：前端皆經 `src/services/adminApi.ts` 的 `adminFetch`（強制 `credentials: 'same-origin'`，拒絕外部 `://` URL；瀏覽器端無自動降級 PHP 邏輯）。本地開發由 `vite.config.ts` 綁定 `127.0.0.1:8080`（`strictPort: true`、`cors: false`、`allowedHosts: ['localhost', '127.0.0.1']`），將 `/api` 直接代理至本地 Workers（`http://127.0.0.1:5714`，`changeOrigin: false`）。
-- **數據來源與快取**：Google Sheets（訂單與客戶名單）、Cloudflare D1／R2（商品目錄與圖片）、Cloudflare KV（`CACHE_KV`）、前端 TanStack Query 與服務層短時快取（服務皆提供 `clearCache()`）。
+- **數據來源與快取**：Google Sheets（訂單與客戶名單）、Cloudflare D1／R2（商品目錄與圖片）、Cloudflare KV（`CACHE_KV`）、前端服務層短時快取（服務皆提供 `clearCache()`）。
 - **電話標準化**：移除非數字（`/[^0-9]/g`），以後九碼比對並作快取鍵（與 PHP 一致）。
 - **關鍵端點與核心檔案**：
   - 端點：`/api/orders`（或 `api/get_orders_from_sheet.php`）、`/api/customers`（或 `api/get_customers_from_sheet.php`）、`/api/customers/orders`（或 `api/get_customer_orders.php`，讀 Google Sheets「客戶名單」工作表；`src/services/` 目前未直接呼叫，改動前先確認呼叫端）、`/api/orders/status`、`/api/orders/payment`、`/api/orders/items`。
