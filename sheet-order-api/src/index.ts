@@ -7,7 +7,7 @@ import {z}from 'zod';
 import {manualOrderInputSchema,manualGatewayResultSchema} from './services/ManualOrderContract';
 import {CacheService} from './services/CacheService';
 import {adminPolicy} from './security/adminPolicy';
-import {readOrders,mutateOrder,deleteBatch,pendingOrders,auditOrders,reconcileOrder,renumberOrders} from './endpoints/orderManagement';
+import {readOrders,findDuplicateOrders,mutateOrder,deleteBatch,pendingOrders,auditOrders,reconcileOrder,renumberOrders} from './endpoints/orderManagement';
 import { CatalogService, CatalogError, visibleProducts } from './services/CatalogService';
 import { OrderConflict } from './services/OrderContract';
 import { parseOperationsPageQuery, safeOperationsPaginationError } from './services/OperationsPagination';
@@ -125,6 +125,7 @@ app.post('/api/admin_login.php', c => c.json({ success:false, code:'USE_CLOUDFLA
 app.use('/api/*',bodyLimit({maxSize:65536,onError:c=>c.json({success:false,message:'請求過大'},413)}));
 app.get('/api/orders',readOrders);app.get('/api/get_orders_from_sheet.php',readOrders);
 app.get('/api/manual-orders/options',async c=>{try{const s=await new CatalogService(c.env.CATALOG_DB).snapshot();return c.json({success:true,data:{products:visibleProducts(s.products),delivery:s.delivery},revision:s.revision,read_only:s.read_only||(c.env as Env&{MANUAL_ORDER_READY?:string}).MANUAL_ORDER_READY!=='1'});}catch{return c.json({success:false,message:'手抄單設定目前無法讀取'},503);}});
+app.post('/api/manual-orders/duplicates',findDuplicateOrders);
 app.post('/api/manual-orders',async c=>{
  if(c.env.ORDER_WRITE_READY!=='1'||(c.env as Env&{MANUAL_ORDER_READY?:string}).MANUAL_ORDER_READY!=='1')return c.json({success:false,message:'手抄單尚未啟用',safe_to_restart:false},503);
  const parsed=manualOrderInputSchema.safeParse(await c.req.json().catch(()=>null));

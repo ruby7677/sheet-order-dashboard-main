@@ -35,3 +35,8 @@ export const manualGatewayResultSchema = z.object({
   status: z.union([z.literal(200), z.literal(400), z.literal(401), z.literal(403), z.literal(409), z.literal(429), z.literal(503)]),
   result: manualReceiptSchema,
 }).strict();
+
+export const duplicateQuerySchema = z.object({ phone: z.string().min(1).max(64), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).strict();
+/** 重複建單檢查只回傳比對與顯示所需欄位；items 為 null 表示舊單品項無法辨識。 */
+export const duplicateCandidateSchema = z.object({ orderNumber: z.string(), customerName: z.string(), items: z.array(z.object({ product_id: z.string().optional(), product: z.string(), quantity: z.number() })).nullable() });
+export type DuplicateCandidate = z.infer<typeof duplicateCandidateSchema>;

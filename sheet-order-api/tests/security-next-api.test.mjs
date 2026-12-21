@@ -185,6 +185,49 @@ try{
   const failClosed=await app.request('https://admin.security-next.internal/api/orders?page_size=200',{headers},noSheetFallbackEnv);
   assert.equal(failClosed.status,503);assert.equal((await failClosed.json()).code,'TEST_SHEET_FIXTURES_REQUIRED');
 
+  const savedOrderRows=orderRows,savedDecorate=OrderWriteService.prototype.decorate;
+  try{
+    const mk=(index,over={})=>{const r=makeOrder(index,{uuid:over.uuid!==false,archived:over.archived});if(over.name!==undefined)r[1]=over.name;if(over.phone!==undefined)r[2]=over.phone;if(over.date!==undefined)r[5]=over.date;if(over.items!==undefined)r[8]=over.items;if(over.status!==undefined)r[14]=over.status;if(over.uuidId!==undefined)r[16]=over.uuidId;return r;};
+    const pricedUuid=uuidFor(501),plainUuid=uuidFor(502),unparsedUuid=uuidFor(503);
+    orderRows=[
+      orderHeader,
+      mk(501,{phone:'0912-345-678',date:'2026/10/10',items:'原味蘿蔔糕 x 2',uuidId:pricedUuid}),
+      mk(502,{phone:'+886912345678',date:'2026-10-10',items:'芋頭粿 x 1',uuidId:plainUuid}),
+      mk(503,{phone:'0912-345-678',date:'2026-10-10',items:'原味蘿蔔糕',uuidId:unparsedUuid}),
+      mk(504,{phone:'0912-345-678',date:'2026-10-10',status:'取消訂單'}),
+      mk(505,{phone:'0912-345-678',date:'2026-10-10',archived:true}),
+      mk(506,{phone:'0912-345-678',date:'2026-10-10',name:'   '}),
+      mk(507,{phone:'0912-345-678',date:'2026-10-11'}),
+      mk(508,{phone:'0987-654-321',date:'2026-10-10'}),
+    ];
+    OrderWriteService.prototype.decorate=async function(row){
+      if(row[16]===pricedUuid)return {revision:'a'.repeat(64),priced_items:[{product_id:'p-radish',product:'原味蘿蔔糕',quantity:2,unit_price:250,price:250,subtotal:500}],can_edit_items:true,historical:false,operation_pending:false};
+      return {revision:'a'.repeat(64),priced_items:null,can_edit_items:false,historical:true,operation_pending:false};
+    };
+    const dupPost=(body,customEnv=env)=>app.request('https://admin.security-next.internal/api/manual-orders/duplicates',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:typeof body==='string'?body:JSON.stringify(body)},customEnv);
+    const dupRes=await dupPost({phone:'0912-345-678',date:'2026-10-10'});
+    assert.equal(dupRes.status,200);
+    assert.equal(dupRes.headers.get('Cache-Control'),'no-store');
+    const dupBody=await dupRes.json();
+    assert.equal(dupBody.success,true);
+    assert.equal(dupBody.data.length,3);
+    for(const item of dupBody.data)assert.deepEqual(Object.keys(item).sort(),['customerName','items','orderNumber']);
+    assert.deepEqual(dupBody.data[0].items,[{product_id:'p-radish',product:'原味蘿蔔糕',quantity:2}]);
+    assert.deepEqual(dupBody.data[1].items,[{product:'芋頭粿',quantity:1}]);
+    assert.equal(dupBody.data[2].items,null);
+    assert.deepEqual(readViewIds.at(-1),[pricedUuid,plainUuid,unparsedUuid]);
+
+    const readsBeforeBad=sheetReads.filter(name=>name==='security_next_orders').length;
+    for(const badBody of [{phone:'bad',date:'2026-10-10'},{phone:'0912-345-678',date:'2026-02-30'},{phone:'0912-345-678',date:'2026-10-10',extra:1},'not-json']){
+      const bad=await dupPost(badBody);assert.equal(bad.status,400);
+    }
+    assert.equal(sheetReads.filter(name=>name==='security_next_orders').length,readsBeforeBad);
+    const forbidden=await dupPost({phone:'0912-345-678',date:'2026-10-10'},{...env,ADMIN_WRITE_EMAILS:''});
+    assert.equal(forbidden.status,403);
+  }finally{
+    orderRows=savedOrderRows;OrderWriteService.prototype.decorate=savedDecorate;
+  }
+
   assert.deepEqual(unexpectedFetches,[],'Only the mocked Access JWKS endpoint is contacted');
   console.log('PASS: isolated Admin API verifies versioned paging/cursor expiry, complete UUID collision scan, staging sheet fail-closed names, E.164 phone matching, no PII KV access, strict cache envelopes, and aggregate dashboard cache v2. Google Sheets/D1/KV are fully mocked.');
 }finally{

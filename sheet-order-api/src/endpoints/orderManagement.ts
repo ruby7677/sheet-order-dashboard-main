@@ -2,7 +2,10 @@ import type {Context} from 'hono';
 import {z} from 'zod';
 import {OrderSheets} from '../services/OrderSheets';
 import {OrderWriteService} from '../services/OrderWriteService';
-import {OrderColumn,OrderConflict,rowCells,uuid} from '../services/OrderContract';
+import {OrderColumn,OrderConflict,rowCells,sheetItems,uuid,type OrderRow} from '../services/OrderContract';
+import {duplicateQuerySchema,type DuplicateCandidate} from '../services/ManualOrderContract';
+import {tryNormalizePhoneIdentity} from '../services/PhoneIdentity';
+import {parseCalendarDateKey} from '../../../src/utils/deliveryPeriod';
 import {DEFAULT_ORDER_PAGE_SIZE,MAX_ORDER_PAGE_SIZE,paginateOrders} from '../services/OrderPagination';
 import {parseOperationsPageQuery} from '../services/OperationsPagination';
 import {checkoutGateway,type CheckoutServiceBinding} from '../services/CheckoutGateway';
@@ -19,6 +22,7 @@ function service(c:C,existingStore?:OrderSheets){
  }}:undefined;
  return new OrderWriteService(c.env.CATALOG_DB,existingStore??new OrderSheets(c.env.GOOGLE_SERVICE_ACCOUNT_KEY,c.env.GOOGLE_SHEET_ID,getOrderSheetName(c.env)),options);
 }
+function orderNumber(row:OrderRow,sheetIndex:number){const fallbackIndex=sheetIndex-1,id=row[OrderColumn.uuid];return `ORD-${row[OrderColumn.legacyRow]||id.slice(0,8)||fallbackIndex}`;}
 function fail(c:C,e:unknown){return c.json({success:false,code:e instanceof OrderConflict?e.code:'ORDER_SERVICE_UNAVAILABLE',message:e instanceof OrderConflict?e.message:'訂單服務暫時無法完成，請重新載入確認'},e instanceof OrderConflict?e.status as 400|403|404|409|413|429|503:503);}
 export async function readOrders(c:C){
  try{
@@ -40,8 +44,30 @@ export async function readOrders(c:C){
    const page=await paginateOrders(sourceRows,visibleRows,pageSize,requestedCursor);pageRows=page.rows;pagination=page.pagination;
   }
   const pageIds=pageRows.map(({row})=>row[OrderColumn.uuid]).filter(id=>uuid.safeParse(id).success);await manager.loadReadView(pageIds);
-  const data=[];for(const {row:r,sheetIndex} of pageRows){const fallbackIndex=sheetIndex-1,id=r[OrderColumn.uuid],extra=await manager.decorate(r);data.push({id:id||`legacy-${fallbackIndex}`,orderNumber:`ORD-${r[OrderColumn.legacyRow]||id.slice(0,8)||fallbackIndex}`,createdAt:r[OrderColumn.timestamp],customerName:r[OrderColumn.customerName],customerPhone:r[OrderColumn.phone],deliveryMethod:r[OrderColumn.deliveryMethod],deliveryAddress:r[OrderColumn.address],dueDate:r[OrderColumn.preferredDate],deliveryTime:r[OrderColumn.preferredTime],note:r[OrderColumn.notes],items:r[OrderColumn.items],amount:r[OrderColumn.totalAmount],paymentMethod:r[OrderColumn.paymentMethod],status:r[OrderColumn.status],paymentStatus:r[OrderColumn.paymentStatus],...extra,can_manage:uuid.safeParse(id).success&&c.env.ORDER_WRITE_READY==='1'});}
+  const data=[];for(const {row:r,sheetIndex} of pageRows){const fallbackIndex=sheetIndex-1,id=r[OrderColumn.uuid],extra=await manager.decorate(r);data.push({id:id||`legacy-${fallbackIndex}`,orderNumber:orderNumber(r,sheetIndex),createdAt:r[OrderColumn.timestamp],customerName:r[OrderColumn.customerName],customerPhone:r[OrderColumn.phone],deliveryMethod:r[OrderColumn.deliveryMethod],deliveryAddress:r[OrderColumn.address],dueDate:r[OrderColumn.preferredDate],deliveryTime:r[OrderColumn.preferredTime],note:r[OrderColumn.notes],items:r[OrderColumn.items],amount:r[OrderColumn.totalAmount],paymentMethod:r[OrderColumn.paymentMethod],status:r[OrderColumn.status],paymentStatus:r[OrderColumn.paymentStatus],...extra,can_manage:uuid.safeParse(id).success&&c.env.ORDER_WRITE_READY==='1'});}
   c.header('Cache-Control','no-store');const response:{success:true;data:typeof data;pagination?:typeof pagination;message:string}={success:true,data,message:'訂單資料已更新'};if(pagination)response.pagination=pagination;return c.json(response);
+ }catch(e){return fail(c,e);}
+}
+/** Google Sheets 無法依條件讀取，Worker 仍讀整張表，但不下傳其他客人資料。 */
+export async function findDuplicateOrders(c:C){
+ try{
+  const parsed=duplicateQuerySchema.safeParse(await c.req.json().catch(()=>null));
+  const phone=parsed.success?tryNormalizePhoneIdentity(parsed.data.phone):null;
+  const date=parsed.success?parseCalendarDateKey(parsed.data.date):null;
+  if(!phone||!date)throw new OrderConflict(400,'INVALID_DUPLICATE_QUERY','電話或日期格式不正確');
+  if(!c.env.GOOGLE_SERVICE_ACCOUNT_KEY||!c.env.GOOGLE_SHEET_ID)throw new OrderConflict(503,'ORDER_CONFIG_MISSING','訂單資料服務尚未配置');
+  const store=new OrderSheets(c.env.GOOGLE_SERVICE_ACCOUNT_KEY,c.env.GOOGLE_SHEET_ID,getOrderSheetName(c.env)),manager=service(c,store),sourceRows=await store.rows();
+  const matches=sourceRows.slice(1).map((row,i)=>({row:rowCells(row),sheetIndex:i+1})).filter(({row})=>row[OrderColumn.customerName].trim()&&!row[OrderColumn.archivedAt]&&row[OrderColumn.status]!=='取消訂單'&&tryNormalizePhoneIdentity(row[OrderColumn.phone])===phone&&parseCalendarDateKey(row[OrderColumn.preferredDate])===date);
+  const ids=matches.map(({row})=>row[OrderColumn.uuid]).filter(id=>uuid.safeParse(id).success);await manager.loadReadView(ids);
+  const data:DuplicateCandidate[]=[];
+  for(const {row:r,sheetIndex} of matches){
+   const extra=await manager.decorate(r);
+   let items:DuplicateCandidate['items'];
+   if(extra.priced_items)items=extra.priced_items.map(({product_id,product,quantity})=>({product_id,product,quantity}));
+   else{try{items=sheetItems(r[OrderColumn.items]).map(({product,quantity})=>({product,quantity}));}catch{items=null;}}
+   data.push({orderNumber:orderNumber(r,sheetIndex),customerName:r[OrderColumn.customerName],items});
+  }
+  c.header('Cache-Control','no-store');return c.json({success:true,data});
  }catch(e){return fail(c,e);}
 }
 export function mutateOrder(kind:'status'|'payment'|'items'|'delete'|'pricing'){

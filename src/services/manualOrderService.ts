@@ -1,9 +1,9 @@
 import { adminFetch } from './adminApi';
 import { clearOrderCache } from './orderService';
 import { clearCustomerCache } from './customerService';
-import type { ManualOrderInput } from '../../sheet-order-api/src/services/ManualOrderContract';
-import { manualOrderInputSchema } from '../../sheet-order-api/src/services/ManualOrderContract';
-export type { ManualOrderInput };
+import type { DuplicateCandidate, ManualOrderInput } from '../../sheet-order-api/src/services/ManualOrderContract';
+import { duplicateCandidateSchema, manualOrderInputSchema } from '../../sheet-order-api/src/services/ManualOrderContract';
+export type { DuplicateCandidate, ManualOrderInput };
 export interface ManualProduct { id:string;name:string;price:number;unit?:string;stock_quantity:number;stock_status:string;is_active:boolean }
 export interface ManualOptions { products:ManualProduct[]; delivery:{delivery_period:{start_date:string;end_date:string};delivery_rules:{home_delivery:{advance_days:number;exclude_sunday:boolean};store_pickup:{advance_days:number;exclude_sunday:boolean}}};revision:number;readOnly:boolean }
 export interface ManualReceipt {success:boolean;order_id?:string;message?:string;sms_sent?:boolean;reused?:boolean;safe_to_restart?:boolean;customer_sync_pending?:boolean;stock_confirmation_pending?:boolean}
@@ -164,6 +164,13 @@ export function discardUnrecoverableManualPending(email:string):void{
  if(inFlight)throw new Error('手抄單仍在處理，請稍後');
  if(active?.email===email)throw new Error('原單資料仍可核對，請使用「核對原手抄單」');
  sessionStorage.removeItem(key(email));completed=null;
+}
+export async function findDuplicateCandidates(phone:string,date:string,signal?:AbortSignal):Promise<DuplicateCandidate[]>{
+ const response=await adminFetch('/manual-orders/duplicates',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone,date}),signal}),result=await json(response);
+ if(!response.ok||result.success!==true)throw new Error('重複建單檢查暫時無法完成');
+ const parsed=duplicateCandidateSchema.array().safeParse(result.data);
+ if(!parsed.success)throw new Error('重複建單檢查暫時無法完成');
+ return parsed.data;
 }
 export function beginAnotherManualOrder(email:string):void{
  if(hasManualPending(email)||inFlight)throw new Error('上一筆結果尚待確認');

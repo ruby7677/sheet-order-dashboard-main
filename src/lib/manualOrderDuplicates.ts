@@ -1,6 +1,5 @@
-import type { ManualProduct } from '@/services/manualOrderService';
+import type { DuplicateCandidate, ManualProduct } from '@/services/manualOrderService';
 import { canonicalizePhone } from '@/services/orderService';
-import type { Order } from '@/types/order';
 import { parseCalendarDateKey } from '@/utils/deliveryPeriod';
 
 export interface SimilarOrder {
@@ -14,17 +13,13 @@ export interface SimilarOrder {
   match: 'same' | 'different' | 'unknown';
 }
 
-export type DuplicateSearch =
-  | { status: 'unchecked'; reason: 'phone' | 'date' }
-  | { status: 'checked'; matches: SimilarOrder[] };
-
 /**
- * 把訂單品項依 productId 彙總。沒有 product_id 的舊資料只在品名「唯一」對應目前商品時轉成 id；
- * 對不到或對到多個時回傳 null（無法確認），不猜。
+ * 把訂單品項依 productId 彙總。items 為 null 或沒有 product_id 的舊資料對不到／對到多個商品時回傳 null（無法確認），不猜。
  */
-function aggregate(order: Order, products: readonly ManualProduct[]): Record<string, number> | null {
+function aggregate(items: DuplicateCandidate['items'], products: readonly ManualProduct[]): Record<string, number> | null {
+  if (items === null) return null;
   const totals: Record<string, number> = {};
-  for (const item of order.items) {
+  for (const item of items) {
     let id = item.product_id;
     if (!id) {
       const named = products.filter((p) => p.name === item.product);
@@ -43,29 +38,30 @@ const sameQuantities = (a: Record<string, number>, b: Record<string, number>) =>
 
 const ORDER: Record<SimilarOrder['match'], number> = { same: 0, unknown: 1, different: 2 };
 
-/**
- * 找出可能重複的訂單：手機以完整 E.164 比對（無效號碼不比對，回 unchecked），
- * 兩側日期都正規化後比對，排除取消訂單。只用於提醒，不阻擋送出。
- */
-export function findSimilarManualOrders(
-  orders: readonly Order[],
-  draft: { phone: string; preferredDate: string; quantities: Record<string, number> },
-  products: readonly ManualProduct[]
-): DuplicateSearch {
+/** 驗證並正規化重複建單查詢參數；手機以完整 E.164 比對，無效號碼或日期回 unchecked。 */
+export function duplicateQuery(draft: { phone: string; preferredDate: string }):
+  | { status: 'ready'; phone: string; date: string }
+  | { status: 'unchecked'; reason: 'phone' | 'date' } {
   const phone = canonicalizePhone(draft.phone);
   if (!phone) return { status: 'unchecked', reason: 'phone' };
   const date = parseCalendarDateKey(draft.preferredDate.trim());
   if (!date) return { status: 'unchecked', reason: 'date' };
-  const wanted = Object.fromEntries(Object.entries(draft.quantities).filter(([, q]) => q > 0));
-  const matches = orders
-    .filter((order) => order.status !== '取消訂單')
-    .filter((order) => canonicalizePhone(order.customer.phone) === phone)
-    .filter((order) => parseCalendarDateKey(order.dueDate) === date)
-    .map((order): SimilarOrder => {
-      const totals = aggregate(order, products);
+  return { status: 'ready', phone, date };
+}
+
+/** 將 Worker 回傳的同電話、同日期候選訂單分類為 same / unknown / different 並排序；只用於提醒，不阻擋送出。 */
+export function classifyDuplicates(
+  candidates: readonly DuplicateCandidate[],
+  date: string,
+  quantities: Record<string, number>,
+  products: readonly ManualProduct[]
+): SimilarOrder[] {
+  const wanted = Object.fromEntries(Object.entries(quantities).filter(([, q]) => q > 0));
+  return candidates
+    .map((candidate): SimilarOrder => {
+      const totals = aggregate(candidate.items, products);
       const match = totals === null ? 'unknown' : sameQuantities(totals, wanted) ? 'same' : 'different';
-      return { orderNumber: order.orderNumber, customerName: order.customer.name, dueDate: date, match };
+      return { orderNumber: candidate.orderNumber, customerName: candidate.customerName, dueDate: date, match };
     })
     .sort((a, b) => ORDER[a.match] - ORDER[b.match]);
-  return { status: 'checked', matches };
 }
