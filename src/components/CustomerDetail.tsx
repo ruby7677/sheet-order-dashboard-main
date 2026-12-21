@@ -39,7 +39,7 @@ const CustomerDetail: React.FC<CustomerDetailProps> = ({ customer, open, onClose
               <Phone className="h-4 w-4 text-muted-foreground" />
               <span className="font-medium">電話：</span>
               <span>{customer.phone}</span>
-              {customer.normalizedPhone === null && <span className="text-xs text-amber-700">格式待核對</span>}
+              {customer.normalizedPhone === null && <span className="text-xs text-amber-700 dark:text-amber-300">格式待核對</span>}
             </div>
             <div className="flex items-center space-x-2">
               <MapPin className="h-4 w-4 text-muted-foreground" />

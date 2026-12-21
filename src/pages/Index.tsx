@@ -6,203 +6,139 @@ const ProductManagementPage = lazy(() => import('./ProductManagementPage'));
 const DeliveryDateSettingsPage = lazy(() => import('./DeliveryDateSettingsPage'));
 const CvsStoresPage = lazy(() => import('./CvsStoresPage'));
 const LazyPageFallback = <div className="p-8 text-center text-sm text-muted-foreground">頁面載入中...</div>;
+
 import { Button } from '@/components/ui/button';
 import Dashboard from '@/components/Dashboard';
 import CustomerDashboard from '@/components/CustomerDashboard';
 import OrderFilters, { OrderFiltersRef } from '@/components/OrderFilters';
-import CustomerFilters from '@/components/CustomerFilters';
+import CustomerFilters, { CustomerFiltersRef } from '@/components/CustomerFilters';
 import OrderList from '@/components/OrderList';
 import CustomerList from '@/components/CustomerList';
 import OrderDetail from '@/components/OrderDetail';
 import CustomerDetail from '@/components/CustomerDetail';
 import CompactControlPanel from '@/components/CompactControlPanel';
-import ModernSidebar, { type PageMode } from '@/components/ModernSidebar';
-import ScrollToTopButton from '@/components/ScrollToTopButton';
+import AdminPageShell from '@/components/AdminPageShell';
+import {
+  OrderActiveFilterChips,
+  OrderCopilotQuickBar,
+  OrderMobileMoreMenu,
+  countActiveOrderFilters,
+} from '@/components/OrderCopilotBar';
+import { type PageMode } from '@/components/ModernSidebar';
 import DuplicateOrdersDialog from '@/components/DuplicateOrdersDialog';
 import { Order, PaymentStatus, OrderItem } from '@/types/order';
-import { CustomerWithStats } from '../types/customer';
+import { CustomerWithStats, CustomerFilterCriteria } from '../types/customer';
 import { FilterCriteria } from '../types/filters';
-import { CustomerFilterCriteria } from '../types/customer';
 import { fetchOrders, detectDuplicateOrders, DuplicateGroup } from '@/services/orderService';
 import { fetchCustomers, getCustomerStats } from '@/services/customerService';
 import { downloadBlackCatXls, printOrders, openOrderPrintWindow } from '@/utils/exportUtils';
 import { downloadQuickStoreXlsx } from '@/utils/exportQuickStoreXlsx';
-import { Download, Printer, AlertTriangle } from 'lucide-react';
+import { Download, Printer, AlertTriangle, X } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
-const PAGE_MODES: readonly PageMode[] = ['orders', 'customers', 'products', 'delivery-settings', 'operations', 'manual', 'stores'];
+const PAGE_MODES: readonly PageMode[] = [
+  'orders',
+  'customers',
+  'products',
+  'delivery-settings',
+  'operations',
+  'manual',
+  'stores',
+];
 const parsePageMode = (value: string | null): PageMode | null =>
-  PAGE_MODES.find(mode => mode === value) ?? null;
+  PAGE_MODES.find((mode) => mode === value) ?? null;
 
-const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
-  // 頁面模式：'orders'、'customers'、'delivery-settings' 或 'products'
-  // 由網址 ?tab= 推導，缺少或不合法時使用 initialMode
+const INITIAL_ORDER_FILTERS: FilterCriteria = {
+  status: '',
+  deliveryMethod: '',
+  paymentStatus: '',
+  dateRange: { startDate: undefined, endDate: undefined },
+  search: '',
+};
+
+const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const pageMode: PageMode = parsePageMode(searchParams.get('tab')) ?? initialMode;
   const pageModeRef = useRef<PageMode>(pageMode);
   pageModeRef.current = pageMode;
-  // push 新歷史紀錄並保留其他參數；模式相同時不寫入
+
   const setPageMode = (mode: PageMode) => {
     if (pageModeRef.current === mode) return;
     pageModeRef.current = mode;
-    setSearchParams(prev => {
+    setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set('tab', mode);
       return next;
     });
   };
-  // message 事件 effect 內的閉包可能過期，透過 ref 取得最新版本
   const setPageModeRef = useRef(setPageMode);
   setPageModeRef.current = setPageMode;
 
-  // 訂單相關狀態
-  // 已選擇訂單 id 陣列
   const [selected, setSelected] = useState<string[]>([]);
-  // 已選擇訂單 id 變動 callback
   const handleSelectedChange = (ids: string[]) => setSelected(ids);
 
-  // 客戶相關狀態
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerWithStats | null>(null);
   const [isCustomerDetailOpen, setIsCustomerDetailOpen] = useState(false);
   const [customerFilters, setCustomerFilters] = useState<CustomerFilterCriteria>({
     region: '',
     purchasedItem: '',
-    search: ''
+    search: '',
   });
   const [customerDashboardRefreshTrigger, setCustomerDashboardRefreshTrigger] = useState(0);
 
-  // 客戶 id 變動 callback
-
-  // 下載快速到店 xlsx
-  const handleDownloadQuickStoreXlsx = async () => {
-    if (selected.length === 0) {
-      toast({
-        title: '提示',
-        description: '請勾選要匯出的訂單',
-      });
-      return;
-    }
-    try {
-      const allOrders = await fetchOrders();
-      const selectedOrders = allOrders.filter(order => selected.includes(order.id));
-      if (selectedOrders.length === 0) {
-        toast({
-          title: '提示',
-          description: '請勾選要匯出的訂單',
-        });
-        return;
-      }
-      await downloadQuickStoreXlsx(selectedOrders, `快速到店訂單_${new Date().toISOString().split('T')[0]}.xlsx`);
-      toast({
-        title: '成功',
-        description: '快速到店 xlsx 已下載',
-      });
-    } catch (error) {
-      console.error('Failed to download QuickStore xlsx:', error);
-      toast({
-        title: '錯誤',
-        description: '下載快速到店 xlsx 失敗',
-        variant: 'destructive',
-      });
-    }
-  };
-
-  // 列印已選擇訂單
-  const handlePrintSelected = async () => {
-    if (selected.length === 0) {
-      toast({ title: '提示', description: '請選擇要列印的訂單' });
-      return;
-    }
-    // Preserve Chrome user activation before the asynchronous Sheet read.
-    const printWindow = openOrderPrintWindow();
-    if (!printWindow) { return; }
-    try {
-      const allOrders = await fetchOrders(filters);
-      const selectedOrders = allOrders.filter(order => selected.includes(order.id));
-      if (selectedOrders.length === 0) {
-        printWindow.close();
-        toast({ title: '提示', description: '請選擇要列印的訂單' });
-        return;
-      }
-      printOrders(selectedOrders, printWindow);
-    } catch (error) {
-      if (!printWindow.closed) { printWindow.close(); }
-      toast({ title: '錯誤', description: '列印失敗', variant: 'destructive' });
-    }
-  };
-
-  const [filters, setFilters] = useState<FilterCriteria>({
-    status: '',
-    deliveryMethod: '',
-    paymentStatus: '',
-    search: ''
-  });
+  const [filters, setFilters] = useState<FilterCriteria>(INITIAL_ORDER_FILTERS);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
-  const [orderListRef, setOrderListRef] = useState<((orderId: string, newStatus?: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單', newPaymentStatus?: PaymentStatus, newItems?: OrderItem[], newTotal?: number, newRevision?: string) => void) | null>(null);
-  const [stats, setStats] = useState({
-    total: 0,
-    processing: 0,
-    selected: 0
-  });
+  const [orderListRef, setOrderListRef] = useState<
+    | ((
+        orderId: string,
+        newStatus?: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單',
+        newPaymentStatus?: PaymentStatus,
+        newItems?: OrderItem[],
+        newTotal?: number,
+        newRevision?: string
+      ) => void)
+    | null
+  >(null);
+  const [stats, setStats] = useState({ total: 0, processing: 0, selected: 0 });
   const [filteredOrderCount, setFilteredOrderCount] = useState(0);
-  const [customerStats, setCustomerStats] = useState({
-    total: 0,
-    active: 0,
-    filteredTotal: 0
-  });
+  const [customerStats, setCustomerStats] = useState({ total: 0, active: 0, filteredTotal: 0 });
   const [dashboardRefreshTrigger, setDashboardRefreshTrigger] = useState(0);
   const { toast } = useToast();
 
-  // 重複訂單相關狀態
   const [duplicateGroups, setDuplicateGroups] = useState<DuplicateGroup[]>([]);
   const [showDuplicateDialog, setShowDuplicateDialog] = useState(false);
-  const hasShownInitialDuplicateAlertRef = useRef(false);
+  const [duplicateBannerDismissed, setDuplicateBannerDismissed] = useState(false);
   const hasLoadedCustomerStatsRef = useRef(false);
   const [isAutoAlert, setIsAutoAlert] = useState(false);
 
-  // 篩選器 ref，用於重置功能
   const orderFiltersRef = useRef<OrderFiltersRef>(null);
+  const customerFiltersRef = useRef<CustomerFiltersRef>(null);
 
+  const refreshOrderStats = async () => {
+    try {
+      const allOrders = await fetchOrders();
+      setStats({
+        total: allOrders.length,
+        processing: allOrders.filter((order) => order.status === '已抄單').length,
+        selected: 0,
+      });
+      setDuplicateGroups(detectDuplicateOrders(allOrders));
+    } catch (error) {
+      console.error('Failed to update stats:', error);
+    }
+  };
 
   useEffect(() => {
-    // 更新重複訂單檢測
-    const updateDuplicateOrdersLocal = (orders: Order[], isInitialLoad: boolean = false) => {
-      const duplicates = detectDuplicateOrders(orders);
-      setDuplicateGroups(duplicates);
+    void refreshOrderStats();
 
-      // 如果是初次載入且有重複訂單且尚未顯示過警示，則自動彈窗
-      if (isInitialLoad && duplicates.length > 0 && !hasShownInitialDuplicateAlertRef.current) {
-        setIsAutoAlert(true); // 設定為自動警示模式
-        setShowDuplicateDialog(true);
-        hasShownInitialDuplicateAlertRef.current = true;
-      }
-    };
-
-    // 初始載入時的統計更新（會觸發重複訂單警示）
-    const updateStatsInitial = async () => {
-      try {
-        const allOrders = await fetchOrders();
-
-        setStats({
-          total: allOrders.length,
-          processing: allOrders.filter(order => order.status === '已抄單').length,
-          selected: 0
-        });
-
-        // 更新重複訂單檢測，標記為初次載入
-        updateDuplicateOrdersLocal(allOrders, true);
-      } catch (error) {
-        console.error('Failed to update stats:', error);
-      }
-    };
-
-    updateStatsInitial();
-
-    // 處理來自父視窗的訊息
     const handleMessage = (event: MessageEvent) => {
-      if(event.source!==window.parent||![window.location.origin,'https://lopokao.767780.xyz'].includes(event.origin))return;
-
+      if (
+        event.source !== window.parent ||
+        ![window.location.origin, 'https://lopokao.767780.xyz'].includes(event.origin)
+      ) {
+        return;
+      }
       if (event.data && typeof event.data === 'object' && event.data.type === 'SET_PAGE_MODE') {
         if (event.data.mode === 'orders' || event.data.mode === 'customers') {
           setPageModeRef.current(event.data.mode);
@@ -211,13 +147,9 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
     };
 
     window.addEventListener('message', handleMessage);
-
-    return () => {
-      window.removeEventListener('message', handleMessage);
-    };
+    return () => window.removeEventListener('message', handleMessage);
   }, []);
 
-  // 僅於切入客戶管理分頁時才首次載入客戶統計，避免訂單首屏無條件全量撈取客戶表
   useEffect(() => {
     if (pageMode === 'customers' && !hasLoadedCustomerStatsRef.current) {
       hasLoadedCustomerStatsRef.current = true;
@@ -225,98 +157,125 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
     }
   }, [pageMode]);
 
-  // 一般的統計更新（不會觸發自動警示）
-  const updateStats = async () => {
+  const updateStats = () => refreshOrderStats();
+
+  const handleDownloadQuickStoreXlsx = async () => {
+    if (selected.length === 0) {
+      toast({ title: '提示', description: '請勾選要匯出的訂單' });
+      return;
+    }
     try {
       const allOrders = await fetchOrders();
-
-      setStats({
-        total: allOrders.length,
-        processing: allOrders.filter(order => order.status === '已抄單').length,
-        selected: 0
-      });
-
-      // 更新重複訂單檢測，不是初次載入
-      updateDuplicateOrders(allOrders, false);
+      const selectedOrders = allOrders.filter((order) => selected.includes(order.id));
+      if (selectedOrders.length === 0) {
+        toast({ title: '提示', description: '請勾選要匯出的訂單' });
+        return;
+      }
+      await downloadQuickStoreXlsx(selectedOrders, `快速到店訂單_${new Date().toISOString().split('T')[0]}.xlsx`);
+      toast({ title: '成功', description: '快速到店 xlsx 已下載' });
     } catch (error) {
-      console.error('Failed to update stats:', error);
+      console.error('Failed to download QuickStore xlsx:', error);
+      toast({ title: '錯誤', description: '下載快速到店 xlsx 失敗', variant: 'destructive' });
     }
   };
 
-  // 更新重複訂單檢測
-  const updateDuplicateOrders = (orders: Order[], isInitialLoad: boolean = false) => {
-    const duplicates = detectDuplicateOrders(orders);
-    setDuplicateGroups(duplicates);
-
-    // 如果是初次載入且有重複訂單且尚未顯示過警示，則自動彈窗
-    if (isInitialLoad && duplicates.length > 0 && !hasShownInitialDuplicateAlertRef.current) {
-      setIsAutoAlert(true); // 設定為自動警示模式
-      setShowDuplicateDialog(true);
-      hasShownInitialDuplicateAlertRef.current = true;
+  const handlePrintSelected = async () => {
+    if (selected.length === 0) {
+      toast({ title: '提示', description: '請選擇要列印的訂單' });
+      return;
+    }
+    const printWindow = openOrderPrintWindow();
+    if (!printWindow) return;
+    try {
+      const allOrders = await fetchOrders(filters);
+      const selectedOrders = allOrders.filter((order) => selected.includes(order.id));
+      if (selectedOrders.length === 0) {
+        printWindow.close();
+        toast({ title: '提示', description: '請選擇要列印的訂單' });
+        return;
+      }
+      printOrders(selectedOrders, printWindow);
+    } catch {
+      if (!printWindow.closed) printWindow.close();
+      toast({ title: '錯誤', description: '列印失敗', variant: 'destructive' });
     }
   };
 
-  // 處理重複訂單按鈕點擊
+  const handleDownloadBlackCatXls = async () => {
+    if (selected.length === 0) {
+      toast({ title: '提示', description: '請勾選要匯出的訂單' });
+      return;
+    }
+    try {
+      const allOrders = await fetchOrders();
+      const selectedOrders = allOrders.filter((order) => selected.includes(order.id));
+      if (selectedOrders.length === 0) {
+        toast({ title: '提示', description: '請勾選要匯出的訂單' });
+        return;
+      }
+      await downloadBlackCatXls(selectedOrders, `宅配到府訂單_${new Date().toISOString().split('T')[0]}.xlsx`);
+      toast({ title: '成功', description: 'Excel 檔案已下載（宅配到府系統專用格式）' });
+    } catch (error) {
+      console.error('Failed to download Excel:', error);
+      toast({ title: '錯誤', description: '下載 Excel 檔案失敗', variant: 'destructive' });
+    }
+  };
+
   const handleDuplicateOrdersClick = () => {
-    setIsAutoAlert(false); // 設定為手動模式
+    setIsAutoAlert(false);
     setShowDuplicateDialog(true);
   };
 
-  // 處理重複訂單對話框中的訂單點擊
   const handleDuplicateOrderClick = async (orderId: string) => {
     try {
-      // 關閉重複訂單對話框
       setShowDuplicateDialog(false);
-
-      // 獲取所有訂單資料
       const allOrders = await fetchOrders();
-
-      // 找到對應的訂單
-      const targetOrder = allOrders.find(order => order.id === orderId);
-
+      const targetOrder = allOrders.find((order) => order.id === orderId);
       if (targetOrder) {
-        // 開啟訂單詳情
         setSelectedOrder({ ...targetOrder });
         setIsDetailOpen(true);
-
-        // 從重複訂單開啟的詳情沒有列表的就地更新函式，改完請列表重新載入，避免之後用舊 revision 操作
-        // 不帶變更的呼叫（刪除、歷史定價）已由 OrderDetail 自行發出 orders:reload
         setOrderListRef(() => (_orderId: string, ...changes: unknown[]) => {
-          if (changes.some(change => change !== undefined)) {window.dispatchEvent(new Event('orders:reload'));}
+          if (changes.some((change) => change !== undefined)) {
+            window.dispatchEvent(new Event('orders:reload'));
+          }
         });
       } else {
-        toast({
-          title: '錯誤',
-          description: '找不到指定的訂單',
-          variant: 'destructive',
-        });
+        toast({ title: '錯誤', description: '找不到指定的訂單', variant: 'destructive' });
       }
     } catch (error) {
       console.error('開啟訂單詳情失敗:', error);
-      toast({
-        title: '錯誤',
-        description: '開啟訂單詳情失敗',
-        variant: 'destructive',
-      });
+      toast({ title: '錯誤', description: '開啟訂單詳情失敗', variant: 'destructive' });
     }
   };
 
   const updateCustomerStats = async () => {
     try {
       const allCustomers = await fetchCustomers();
-      const stats = getCustomerStats(allCustomers);
+      const nextStats = getCustomerStats(allCustomers);
       setCustomerStats({
-        total: stats.total,
-        active: allCustomers.filter(customer => customer.purchaseCount > 0).length,
-        filteredTotal: stats.total
+        total: nextStats.total,
+        active: allCustomers.filter((customer) => customer.purchaseCount > 0).length,
+        filteredTotal: nextStats.total,
       });
     } catch (error) {
       console.error('Failed to update customer stats:', error);
     }
   };
 
-  const handleFilterChange = (newFilters: FilterCriteria) => {
-    setFilters(newFilters);
+  const handleFilterChange = (newFilters: Partial<FilterCriteria>) => {
+    setFilters((prev) => ({
+      ...prev,
+      ...newFilters,
+      dateRange: newFilters.dateRange !== undefined ? newFilters.dateRange : prev.dateRange,
+    }));
+  };
+
+  const handleResetOrderFilters = () => {
+    if (orderFiltersRef.current) {
+      orderFiltersRef.current.resetFilters();
+    } else {
+      setFilters(INITIAL_ORDER_FILTERS);
+    }
   };
 
   const handleOrderClick = (
@@ -326,7 +285,8 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
       newStatus?: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單',
       newPaymentStatus?: PaymentStatus,
       newItems?: OrderItem[],
-      newTotal?: number, newRevision?: string
+      newTotal?: number,
+      newRevision?: string
     ) => void
   ) => {
     setSelectedOrder({ ...order });
@@ -340,14 +300,12 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
   };
 
   const handleOrdersChange = () => {
-    updateStats(); // 這會同時更新重複訂單檢測
-    // 觸發 Dashboard 重新載入
-    setDashboardRefreshTrigger(prev => prev + 1);
+    void updateStats();
+    setDashboardRefreshTrigger((prev) => prev + 1);
   };
 
-  // 客戶相關處理函數（CustomerList 會在篩選變更時載入並透過 onTotalCountChange 回報數量，避免重複請求）
   const handleCustomerFilterChange = (newFilters: Partial<CustomerFilterCriteria>) => {
-    setCustomerFilters(prev => ({ ...prev, ...newFilters }));
+    setCustomerFilters((prev) => ({ ...prev, ...newFilters }));
   };
 
   const handleCustomerClick = (customer: CustomerWithStats) => {
@@ -361,118 +319,153 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
   };
 
   const handleCustomersChange = () => {
-    // 觸發 CustomerDashboard 重新載入
-    setCustomerDashboardRefreshTrigger(prev => prev + 1);
-    // 更新客戶統計
-    updateCustomerStats();
+    setCustomerDashboardRefreshTrigger((prev) => prev + 1);
+    void updateCustomerStats();
   };
 
-  // 處理客戶總數變化
+  const handleResetCustomerFilters = () => {
+    if (customerFiltersRef.current) {
+      customerFiltersRef.current.resetFilters();
+    } else {
+      setCustomerFilters({ region: '', purchasedItem: '', search: '' });
+    }
+  };
+
   const handleCustomerTotalCountChange = (total: number) => {
-    setCustomerStats(prev => ({
-      ...prev,
-      filteredTotal: total
-    }));
+    setCustomerStats((prev) => ({ ...prev, filteredTotal: total }));
   };
 
-  // 重置訂單篩選器
-  const handleResetOrderFilters = () => {
-    if (orderFiltersRef.current) {
-      orderFiltersRef.current.resetFilters();
-    }
-  };
-
-  const handleDownloadBlackCatXls = async () => {
-    if (selected.length === 0) {
-      toast({
-        title: '提示',
-        description: '請勾選要匯出的訂單',
-      });
-      return;
-    }
-    try {
-      const allOrders = await fetchOrders();
-      const selectedOrders = allOrders.filter(order => selected.includes(order.id));
-      if (selectedOrders.length === 0) {
-        toast({
-          title: '提示',
-          description: '請勾選要匯出的訂單',
-        });
-        return;
-      }
-      // 使用黑貓宅配專用的Excel下載功能，完美解決編碼問題
-      await downloadBlackCatXls(selectedOrders, `宅配到府訂單_${new Date().toISOString().split('T')[0]}.xlsx`);
-      toast({
-        title: '成功',
-        description: 'Excel 檔案已下載（宅配到府系統專用格式）',
-      });
-    } catch (error) {
-      console.error('Failed to download Excel:', error);
-      toast({
-        title: '錯誤',
-        description: '下載 Excel 檔案失敗',
-        variant: 'destructive',
-      });
-    }
-  };
+  const duplicateCount = duplicateGroups.reduce((sum, group) => sum + group.count, 0);
+  const activeOrderFilterCount = countActiveOrderFilters(filters);
+  const headerBadgeCount =
+    pageMode === 'orders'
+      ? filteredOrderCount
+      : pageMode === 'customers'
+        ? customerStats.filteredTotal
+        : undefined;
 
   return (
-    <div className="min-h-screen bg-background flex">
-      {/* 側邊欄 */}
-      <ModernSidebar
+    <>
+      <AdminPageShell
         pageMode={pageMode}
         onPageModeChange={setPageMode}
         orderStats={{ total: stats.total }}
         customerStats={{ total: customerStats.total }}
-      />
-
-      {/* 主內容區域 */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
-        <main className="flex-1 min-w-0 p-3 sm:p-6">
-
+        headerBadgeCount={headerBadgeCount}
+        hideBottomNav={pageMode === 'orders' && selected.length > 0}
+      >
         {/* 訂單頁面 */}
         {pageMode === 'orders' && (
           <>
-
-            {/* 整合式控制面板 */}
+            <h1 className="sr-only">訂單管理</h1>
+            {/* 非阻斷式重複訂單提醒橫幅（取代初次進頁強制彈窗打斷操作） */}
+            {duplicateCount > 0 && !duplicateBannerDismissed && (
+              <div
+                role="status"
+                className="mx-auto mb-3 flex max-w-7xl flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-100"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+                  <span>
+                    發現 <strong className="tabular-nums">{duplicateGroups.length}</strong> 組重複電話（共{' '}
+                    <strong className="tabular-nums">{duplicateCount}</strong> 筆訂單）
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-9 border-amber-400 bg-background/80 px-3 text-xs font-medium text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                    onClick={() => {
+                      setIsAutoAlert(true);
+                      setShowDuplicateDialog(true);
+                    }}
+                  >
+                    立即檢視
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-9 w-9 text-amber-800 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-900/50"
+                    aria-label="暫時關閉重複訂單提醒"
+                    onClick={() => setDuplicateBannerDismissed(true)}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            )}
             <CompactControlPanel
-              statsComponent={<Dashboard refreshTrigger={dashboardRefreshTrigger} filters={filters} compact={true} />}
-              filtersComponent={<OrderFilters ref={orderFiltersRef} onFilterChange={handleFilterChange} />}
+              statsComponent={<Dashboard refreshTrigger={dashboardRefreshTrigger} filters={filters} compact />}
+              filtersComponent={
+                <OrderFilters
+                  ref={orderFiltersRef}
+                  value={filters}
+                  onFilterChange={handleFilterChange}
+                />
+              }
               onResetFilters={handleResetOrderFilters}
+              activeFilterCount={activeOrderFilterCount}
+              quickBar={
+                <OrderCopilotQuickBar
+                  filters={filters}
+                  onUpdateFilters={handleFilterChange}
+                  onResetAll={handleResetOrderFilters}
+                />
+              }
+              activeFilterChips={
+                <OrderActiveFilterChips
+                  filters={filters}
+                  onUpdateFilters={handleFilterChange}
+                  onResetAll={handleResetOrderFilters}
+                />
+              }
+              mobileMoreMenu={
+                <OrderMobileMoreMenu
+                  duplicateCount={duplicateCount}
+                  selectedCount={selected.length}
+                  onDuplicateOrdersClick={handleDuplicateOrdersClick}
+                  onPrintSelected={() => void handlePrintSelected()}
+                  onDownloadBlackCatXls={() => void handleDownloadBlackCatXls()}
+                  onDownloadQuickStoreXlsx={() => void handleDownloadQuickStoreXlsx()}
+                />
+              }
               actionButtons={
                 <>
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-11 sm:h-9 px-3 text-sm border-amber-400 text-amber-800 hover:bg-amber-50 font-medium"
+                    className="h-9 px-3 text-xs border-amber-400 text-amber-800 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-950/50 font-medium"
                     onClick={handleDuplicateOrdersClick}
                   >
-                    <AlertTriangle className="h-3 w-3 mr-1" />
-                    重複訂單({duplicateGroups.reduce((sum, group) => sum + group.count, 0)})
+                    <AlertTriangle className="h-3.5 w-3.5 mr-1" />
+                    重複訂單({duplicateCount})
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-11 sm:h-9 px-3 text-sm border-orange-400 text-orange-800 hover:bg-orange-50 font-medium"
-                    onClick={handlePrintSelected}
+                    className="h-9 px-3 text-xs border-orange-400 text-orange-800 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-950/50 font-medium"
+                    onClick={() => void handlePrintSelected()}
                   >
-                    <Printer className="h-3 w-3 mr-1" /> 列印訂單
+                    <Printer className="h-3.5 w-3.5 mr-1" /> 列印訂單
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-11 sm:h-9 px-3 text-sm border-blue-400 text-blue-700 hover:bg-blue-50 font-medium"
-                    onClick={handleDownloadBlackCatXls}
+                    className="h-9 px-3 text-xs border-blue-400 text-blue-700 hover:bg-blue-50 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-blue-950/50 font-medium"
+                    onClick={() => void handleDownloadBlackCatXls()}
                   >
-                    <Download className="h-3 w-3 mr-1" /> 匯出宅配單
+                    <Download className="h-3.5 w-3.5 mr-1" /> 匯出宅配單
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-11 sm:h-9 px-3 text-sm border-green-400 text-green-800 hover:bg-green-50 font-medium"
-                    onClick={handleDownloadQuickStoreXlsx}
+                    className="h-9 px-3 text-xs border-green-400 text-green-800 hover:bg-green-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-950/50 font-medium"
+                    onClick={() => void handleDownloadQuickStoreXlsx()}
                   >
-                    <Download className="h-3 w-3 mr-1" /> 匯出到店單
+                    <Download className="h-3.5 w-3.5 mr-1" /> 匯出到店單
                   </Button>
                 </>
               }
@@ -495,9 +488,29 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
               order={selectedOrder}
               open={isDetailOpen}
               onClose={handleCloseDetail}
-              onOrderStatusUpdate={(orderId, newStatus, newPaymentStatus, newItems?: OrderItem[], newTotal?: number, newRevision?: string) => {
-                if (orderListRef) {orderListRef(orderId, newStatus, newPaymentStatus, newItems, newTotal,newRevision);}
-                setSelectedOrder(previous=>previous&&previous.id===orderId?{...previous,revision:newRevision||previous.revision,status:newStatus||previous.status,paymentStatus:newPaymentStatus??previous.paymentStatus,items:newItems||previous.items,total:newTotal??previous.total}:previous);
+              onOrderStatusUpdate={(
+                orderId,
+                newStatus,
+                newPaymentStatus,
+                newItems?: OrderItem[],
+                newTotal?: number,
+                newRevision?: string
+              ) => {
+                if (orderListRef) {
+                  orderListRef(orderId, newStatus, newPaymentStatus, newItems, newTotal, newRevision);
+                }
+                setSelectedOrder((previous) =>
+                  previous && previous.id === orderId
+                    ? {
+                        ...previous,
+                        revision: newRevision || previous.revision,
+                        status: newStatus || previous.status,
+                        paymentStatus: newPaymentStatus ?? previous.paymentStatus,
+                        items: newItems || previous.items,
+                        total: newTotal ?? previous.total,
+                      }
+                    : previous
+                );
                 handleOrdersChange();
               }}
             />
@@ -507,15 +520,14 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
         {/* 客戶頁面 */}
         {pageMode === 'customers' && (
           <>
-            {/* 客戶整合式控制面板 */}
+            <h1 className="sr-only">客戶資料</h1>
             <CompactControlPanel
-              statsComponent={<CustomerDashboard refreshTrigger={customerDashboardRefreshTrigger} compact={true} />}
-              filtersComponent={<CustomerFilters onFilterChange={handleCustomerFilterChange} />}
-              actionButtons={
-                <>
-                  {/* 客戶相關的操作按鈕可以在這裡添加 */}
-                </>
+              statsComponent={<CustomerDashboard refreshTrigger={customerDashboardRefreshTrigger} compact />}
+              filtersComponent={
+                <CustomerFilters ref={customerFiltersRef} onFilterChange={handleCustomerFilterChange} />
               }
+              onResetFilters={handleResetCustomerFilters}
+              actionButtons={null}
               totalItems={customerStats.filteredTotal}
               selectedCount={0}
               itemType="客戶"
@@ -539,18 +551,23 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
 
         <Suspense fallback={LazyPageFallback}>
           {pageMode === 'operations' && <OrderOperationsPage />}
-          {pageMode === 'manual' && <ManualOrderPage onCreated={()=>{handleOrdersChange();if(hasLoadedCustomerStatsRef.current){void updateCustomerStats();}setCustomerDashboardRefreshTrigger(previous=>previous+1);}} />}
+          {pageMode === 'manual' && (
+            <ManualOrderPage
+              onCreated={() => {
+                handleOrdersChange();
+                if (hasLoadedCustomerStatsRef.current) {
+                  void updateCustomerStats();
+                }
+                setCustomerDashboardRefreshTrigger((previous) => previous + 1);
+              }}
+            />
+          )}
           {pageMode === 'products' && <ProductManagementPage />}
           {pageMode === 'delivery-settings' && <DeliveryDateSettingsPage />}
           {pageMode === 'stores' && <CvsStoresPage />}
         </Suspense>
-        </main>
-      </div>
+      </AdminPageShell>
 
-      {/* 回頂端浮動按鈕 */}
-      <ScrollToTopButton threshold={40} />
-
-      {/* 重複訂單對話框 */}
       <DuplicateOrdersDialog
         isOpen={showDuplicateDialog}
         onClose={() => setShowDuplicateDialog(false)}
@@ -558,7 +575,7 @@ const Index: React.FC<{initialMode?:PageMode}> = ({initialMode='orders'}) => {
         onOrderClick={handleDuplicateOrderClick}
         isAutoAlert={isAutoAlert}
       />
-    </div>
+    </>
   );
 };
 

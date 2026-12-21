@@ -1,7 +1,14 @@
 import React from 'react';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { DuplicateGroup } from '@/services/orderService';
-import { AlertTriangle, X, Phone, User, Hash } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Phone, User, Hash } from 'lucide-react';
 
 interface DuplicateOrdersDialogProps {
   /** 是否顯示對話框 */
@@ -12,135 +19,163 @@ interface DuplicateOrdersDialogProps {
   duplicateGroups: DuplicateGroup[];
   /** 點擊訂單的回調函數 */
   onOrderClick?: (orderId: string) => void;
-  /** 是否為自動警示模式 */
+  /** 是否為警示強調模式 */
   isAutoAlert?: boolean;
 }
 
 /**
- * 重複訂單顯示對話框元件
- * 顯示所有重複電話號碼的訂單群組
+ * 重複訂單顯示對話框元件（Radix Dialog：Focus Trap、ESC、手機堆疊卡片、避免雙重觸發）
  */
 const DuplicateOrdersDialog: React.FC<DuplicateOrdersDialogProps> = ({
   isOpen,
   onClose,
   duplicateGroups,
   onOrderClick,
-  isAutoAlert = false
+  isAutoAlert = false,
 }) => {
-  if (!isOpen) {return null;}
-
-  // 計算總重複訂單數量
   const totalDuplicateOrders = duplicateGroups.reduce((sum, group) => sum + group.count, 0);
 
   return (
-    <div className="fixed inset-0 bg-overlay-80 flex items-center justify-center z-50 p-4">
-      <div className="bg-background rounded-lg shadow-xl max-w-4xl w-full max-h-[80vh] overflow-hidden border border-border">
-        {/* 標題列 */}
-        <div className={`flex items-center justify-between p-6 border-b ${isAutoAlert ? 'bg-red-50' : 'bg-yellow-50'}`}>
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+        <DialogHeader
+          className={`shrink-0 border-b border-border px-4 py-4 pr-14 text-left sm:px-6 ${
+            isAutoAlert
+              ? 'bg-red-50 dark:bg-red-950/50'
+              : 'bg-amber-50 dark:bg-amber-950/50'
+          }`}
+        >
           <div className="flex items-center gap-3">
-            <div className={`flex items-center justify-center w-10 h-10 rounded-full ${isAutoAlert ? 'bg-red-100' : 'bg-yellow-100'}`}>
-              <AlertTriangle className={`h-5 w-5 ${isAutoAlert ? 'text-red-600' : 'text-yellow-600'}`} />
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+                isAutoAlert
+                  ? 'bg-red-100 dark:bg-red-900/60'
+                  : 'bg-amber-100 dark:bg-amber-900/60'
+              }`}
+            >
+              <AlertTriangle
+                className={`h-5 w-5 ${
+                  isAutoAlert
+                    ? 'text-red-600 dark:text-red-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                }`}
+              />
             </div>
-            <div>
-              <h2 className={`text-lg font-semibold ${isAutoAlert ? 'text-red-900' : 'text-yellow-900'}`}>
-                {isAutoAlert ? '⚠️ 重複訂單警示' : '重複訂單檢測結果'}
-              </h2>
-              <p className={`text-sm ${isAutoAlert ? 'text-red-700' : 'text-yellow-700'}`}>
-                {isAutoAlert
-                  ? `系統檢測到 ${duplicateGroups.length} 組重複電話，共 ${totalDuplicateOrders} 筆訂單，請注意檢查！`
-                  : `發現 ${duplicateGroups.length} 組重複電話，共 ${totalDuplicateOrders} 筆訂單`
-                }
-              </p>
+            <div className="min-w-0">
+              <DialogTitle
+                className={`text-base font-semibold sm:text-lg ${
+                  isAutoAlert
+                    ? 'text-red-900 dark:text-red-200'
+                    : 'text-amber-900 dark:text-amber-200'
+                }`}
+              >
+                {isAutoAlert ? '重複訂單警示' : '重複訂單檢測結果'}
+              </DialogTitle>
+              <DialogDescription
+                className={`mt-0.5 text-sm ${
+                  isAutoAlert
+                    ? 'text-red-700 dark:text-red-300'
+                    : 'text-amber-800 dark:text-amber-300'
+                }`}
+              >
+                {duplicateGroups.length === 0
+                  ? '目前所有訂單的電話號碼皆未重複'
+                  : `發現 ${duplicateGroups.length} 組重複電話，共 ${totalDuplicateOrders} 筆訂單`}
+              </DialogDescription>
             </div>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            className={`${isAutoAlert ? 'text-red-600 hover:bg-red-100' : 'text-yellow-600 hover:bg-yellow-100'}`}
-          >
-            <X className="h-5 w-5" />
-          </Button>
-        </div>
+        </DialogHeader>
 
-        {/* 內容區域 */}
-        <div className="p-6 overflow-y-auto max-h-[calc(80vh-140px)]">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
           {duplicateGroups.length === 0 ? (
-            <div className="text-center py-8">
-              <div className="flex items-center justify-center w-16 h-16 bg-green-100 rounded-full mx-auto mb-4">
-                <AlertTriangle className="h-8 w-8 text-green-600" />
+            <div className="py-8 text-center">
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950/70">
+                <CheckCircle2 className="h-7 w-7 text-emerald-600 dark:text-emerald-400" />
               </div>
-              <h3 className="text-lg font-medium text-gray-900 mb-2">沒有發現重複訂單</h3>
-              <p className="text-gray-500">所有訂單的電話號碼都是唯一的</p>
+              <h3 className="text-base font-medium text-foreground">沒有發現重複訂單</h3>
+              <p className="mt-1 text-sm text-muted-foreground">所有訂單的電話號碼都是唯一的</p>
             </div>
           ) : (
-            <div className="space-y-6">
+            <div className="space-y-4">
               {duplicateGroups.map((group, groupIndex) => (
-                <div key={group.normalizedPhone} className="border rounded-lg overflow-hidden">
-                  {/* 群組標題 */}
-                  <div className="bg-gray-50 px-4 py-3 border-b">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Phone className="h-4 w-4 text-gray-600" />
-                        <span className="font-medium text-gray-900">
-                          電話號碼：{group.phone}
-                        </span>
-                        <span className="px-2 py-1 bg-red-100 text-red-800 text-xs rounded-full font-medium">
-                          {group.count} 筆重複
-                        </span>
-                      </div>
-                      <div className="text-xs text-gray-500">
-                        群組 #{groupIndex + 1}
-                      </div>
+                <div
+                  key={group.normalizedPhone}
+                  className="overflow-hidden rounded-lg border border-border"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/60 px-3.5 py-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Phone className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span className="font-mono text-sm font-semibold text-foreground break-all">
+                        {group.phone}
+                      </span>
+                      <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800 dark:bg-red-950/70 dark:text-red-200 tabular-nums">
+                        {group.count} 筆重複
+                      </span>
                     </div>
+                    <span className="text-xs text-muted-foreground">群組 #{groupIndex + 1}</span>
                   </div>
 
-                  {/* 訂單列表 */}
-                  <div className="divide-y divide-gray-100">
+                  <div className="divide-y divide-border">
                     {group.orders.map((order, orderIndex) => (
                       <div
                         key={order.id}
-                        className={`p-4 hover:bg-gray-50 transition-colors ${
-                          onOrderClick ? 'cursor-pointer' : ''
+                        role={onOrderClick ? 'button' : undefined}
+                        tabIndex={onOrderClick ? 0 : undefined}
+                        className={`flex flex-col gap-2.5 p-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between ${
+                          onOrderClick
+                            ? 'cursor-pointer hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
+                            : ''
                         }`}
                         onClick={() => onOrderClick?.(order.id)}
+                        onKeyDown={(e) => {
+                          if (
+                            onOrderClick &&
+                            e.target === e.currentTarget &&
+                            (e.key === 'Enter' || e.key === ' ')
+                          ) {
+                            e.preventDefault();
+                            onOrderClick(order.id);
+                          }
+                        }}
                       >
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-4">
-                            <div className="flex items-center gap-2">
-                              <Hash className="h-4 w-4 text-gray-400" />
-                              <span className="font-mono text-sm bg-gray-100 px-2 py-1 rounded">
-                                {order.orderNumber}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <User className="h-4 w-4 text-gray-400" />
-                              <span className="font-medium text-gray-900">
-                                {order.customerName}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <Phone className="h-4 w-4 text-gray-400" />
-                              <span className="text-gray-600 font-mono text-sm">
-                                {order.customerPhone}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs text-gray-500">
-                              訂單 #{orderIndex + 1}
-                            </span>
-                            {onOrderClick && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-7 px-2 text-xs"
-                                onClick={() => onOrderClick(order.id)}
-                              >
-                                查看詳情
-                              </Button>
-                            )}
-                          </div>
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
+                          <span className="inline-flex items-center gap-1 rounded bg-muted px-2 py-0.5 font-mono text-xs text-foreground">
+                            <Hash className="h-3.5 w-3.5 text-muted-foreground" />
+                            {order.orderNumber}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground break-words">
+                            <User className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            {order.customerName}
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground break-all">
+                            <Phone className="h-3.5 w-3.5 shrink-0" />
+                            {order.customerPhone}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 sm:justify-end">
+                          <span className="text-xs text-muted-foreground">
+                            訂單 #{orderIndex + 1}
+                          </span>
+                          {onOrderClick && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-10 px-3 text-xs sm:h-8"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOrderClick(order.id);
+                              }}
+                            >
+                              查看詳情
+                            </Button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -151,27 +186,23 @@ const DuplicateOrdersDialog: React.FC<DuplicateOrdersDialogProps> = ({
           )}
         </div>
 
-        {/* 底部按鈕區域 */}
-        <div className="flex items-center justify-between p-6 border-t bg-gray-50">
-          <div className="text-sm text-gray-600">
-            {duplicateGroups.length > 0 && (
-              <>
-                {isAutoAlert
-                  ? '🚨 建議立即檢查這些重複訂單，確認是否為同一客戶的重複下單或系統錯誤'
-                  : '💡 提示：點擊訂單可查看詳細資訊，建議檢查是否為同一客戶的重複下單'
-                }
-              </>
-            )}
-          </div>
+        <div className="shrink-0 flex flex-col gap-2 border-t border-border bg-muted/40 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <p className="text-xs text-muted-foreground sm:text-sm">
+            {duplicateGroups.length > 0
+              ? '點擊任一訂單可立即開啟詳情核對是否為重複下單。'
+              : ''}
+          </p>
           <Button
+            type="button"
+            variant={isAutoAlert ? 'destructive' : 'default'}
             onClick={onClose}
-            className={`${isAutoAlert ? 'bg-red-600 hover:bg-red-700' : 'bg-gray-600 hover:bg-gray-700'} text-white`}
+            className="h-11 w-full sm:h-10 sm:w-auto"
           >
             {isAutoAlert ? '我知道了' : '關閉'}
           </Button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };
 
