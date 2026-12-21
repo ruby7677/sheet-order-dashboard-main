@@ -172,6 +172,10 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
   const availableDates = getAvailableManualDates(options, fields.deliveryMethod);
   const disabled = busy || optionsLoading || (pending && restored);
   const duplicateCheck = useDuplicateOrderCheck();
+  const resetDuplicateCheck = duplicateCheck.reset;
+  useEffect(() => {
+    if (!review) resetDuplicateCheck(); // 離開核對（返回修改、送出）時作廢查詢與舊結果
+  }, [review, resetDuplicateCheck]);
   const smartPaste = useSmartPaste({
     options, fields, quantities, paymentChoice, setFields, setQuantities, choosePayment, storeQuery: storeSearch.storeQuery,
     searchStore: (query) => { storeSearch.changeStoreQuery(query); void storeSearch.findStores(query); },
@@ -435,7 +439,7 @@ export default function ManualOrderPage({ onCreated, initialCustomer }: ManualOr
           </label>
         </fieldset>
 
-        {review && <DuplicateOrderNotice state={duplicateCheck.state} />}
+        {review && <DuplicateOrderNotice state={duplicateCheck.state} onRecheck={duplicateCheck.recheck} disabled={busy} />}
         <ManualOrderReviewSection
           fields={fields}
           selectedItems={selectedItems}

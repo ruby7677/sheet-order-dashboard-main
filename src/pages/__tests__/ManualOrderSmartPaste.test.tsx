@@ -232,5 +232,46 @@ describe('手抄單智慧貼上', () => {
     expect(await screen.findByText(/無法確認是否重複建單/)).toBeTruthy();
     expect(screen.getByRole('button', { name: '確認建立手抄單' })).not.toBeDisabled();
   });
+
+  it('返回修改後再核對：只採最後一次檢查；可重新檢查', async () => {
+    const dup = {
+      id: '1', orderNumber: 'A001', customer: { name: '李小華', phone: '0900000002' },
+      items: [{ product_id: 'p-radish', product: '原味蘿蔔糕', price: 250, quantity: 2, subtotal: 500 }, { product_id: 'p-hk', product: '台式鹹蘿蔔糕', price: 350, quantity: 1, subtotal: 350 }],
+      total: 850, status: '訂單確認中', createdAt: '', deliveryMethod: '宅配到府', deliveryAddress: '', dueDate: today, deliveryTime: '', paymentMethod: '', notes: '',
+    };
+    let resolveFirst: (value: unknown[]) => void = () => {};
+    mock.orders.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
+    mock.orders.mockResolvedValueOnce([]);
+    render(<ManualOrderPage />);
+    await screen.findByLabelText('原味蘿蔔糕數量');
+    paste(SAMPLE);
+    await waitFor(() => expect(screen.getByLabelText('客戶姓名')).toHaveValue('李小華'));
+    fireEvent.change(screen.getByLabelText('到貨／取貨日期'), { target: { value: today } });
+    fireEvent.change(screen.getByLabelText('付款方式與收款狀態'), { target: { value: 'bank-unpaid' } });
+    fireEvent.click(screen.getByRole('button', { name: '核對訂單內容' }));
+    expect(await screen.findByText(/尚未完成檢查，仍可送出/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '返回修改' }));
+    fireEvent.click(screen.getByRole('button', { name: '核對訂單內容' }));
+    expect(await screen.findByText(/未發現同電話、同日期的訂單/)).toBeTruthy();
+    resolveFirst([dup]); // 第一次的慢回應晚到，不得蓋掉第二次的結果
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText(/可能重複建單/)).toBeNull();
+    mock.orders.mockResolvedValueOnce([dup]);
+    fireEvent.click(screen.getByRole('button', { name: '重新檢查' }));
+    expect(await screen.findByText(/可能重複建單/)).toBeTruthy();
+  });
+
+  it('非手機號碼不發請求，顯示無法比對', async () => {
+    render(<ManualOrderPage />);
+    await screen.findByLabelText('原味蘿蔔糕數量');
+    paste(SAMPLE);
+    await waitFor(() => expect(screen.getByLabelText('客戶姓名')).toHaveValue('李小華'));
+    fireEvent.change(screen.getByLabelText('電話'), { target: { value: '055871234' } });
+    fireEvent.change(screen.getByLabelText('到貨／取貨日期'), { target: { value: today } });
+    fireEvent.change(screen.getByLabelText('付款方式與收款狀態'), { target: { value: 'bank-unpaid' } });
+    fireEvent.click(screen.getByRole('button', { name: '核對訂單內容' }));
+    expect(await screen.findByText(/不是手機號碼，無法比對/)).toBeTruthy();
+    expect(mock.orders).not.toHaveBeenCalled();
+  });
 });
 
