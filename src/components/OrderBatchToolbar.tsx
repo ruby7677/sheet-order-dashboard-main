@@ -1,3 +1,4 @@
+import { useOrderChangeConfirmation } from '@/hooks/useOrderChangeConfirmation';
 import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,6 +24,7 @@ const PAYMENT_STATUS_OPTIONS = ['未收費', '已收費', '待轉帳', '未全�
 
 interface OrderBatchToolbarProps {
   selectedCount: number;
+  otherPageCount?: number;
   batchLoading: boolean;
   onUpdateStatus: (status: OrderStatusOption) => Promise<boolean>;
   onUpdatePayment: (status: string) => Promise<boolean>;
@@ -35,6 +37,7 @@ interface OrderBatchToolbarProps {
 
 const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
   selectedCount,
+  otherPageCount = 0,
   batchLoading,
   onUpdateStatus,
   onUpdatePayment,
@@ -47,14 +50,19 @@ const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
   const [batchPaymentStatus, setBatchPaymentStatus] = useState('');
   const [mobileSheet, setMobileSheet] = useState<'status' | 'payment' | null>(null);
 
+  const { requestChange, confirmation } = useOrderChangeConfirmation(`已選的 ${selectedCount} 筆訂單`, otherPageCount);
+  const pageHint = otherPageCount > 0 ? `含其他頁 ${otherPageCount} 筆` : '';
+
   if (isMobile) {
     return (
       <>
+        {confirmation}
         <div
           role="region"
           aria-label="批次操作工具列"
           className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/98 px-2.5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.12)] backdrop-blur-sm"
         >
+          {pageHint && <p className="text-center text-xs text-muted-foreground">{pageHint}</p>}
           <div className="flex items-center justify-between gap-1.5">
             <div className="flex min-w-0 items-center gap-1">
               {onClearSelection && (
@@ -162,10 +170,10 @@ const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
                         option === '取消訂單' && 'border-destructive/40 text-destructive hover:bg-destructive/10'
                       )}
                       disabled={batchLoading}
-                      onClick={async () => {
+                      onClick={() => requestChange(option, async () => {
                         const ok = await onUpdateStatus(option);
                         if (ok) setMobileSheet(null);
-                      }}
+                      })}
                     >
                       {option}
                     </Button>
@@ -177,10 +185,10 @@ const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
                       variant="secondary"
                       className="h-12 justify-start text-base"
                       disabled={batchLoading}
-                      onClick={async () => {
+                      onClick={() => requestChange(option, async () => {
                         const ok = await onUpdatePayment(option);
                         if (ok) setMobileSheet(null);
-                      }}
+                      })}
                     >
                       {option}
                     </Button>
@@ -201,10 +209,11 @@ const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
       aria-label="批次操作工具列"
       className="border-b bg-muted/40 p-3"
     >
+      {confirmation}
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <span className="rounded-full bg-primary/12 px-2.5 py-0.5 text-xs font-semibold text-primary tabular-nums">
-            已選擇 {selectedCount} 筆
+            已選擇 {selectedCount} 筆 {pageHint}
           </span>
           <span className="font-normal text-muted-foreground">批次操作</span>
           {batchLoading && (
@@ -246,11 +255,10 @@ const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
             </select>
             <Button
               type="button"
-              onClick={async () => {
-                if (!batchOrderStatus || selectedCount === 0) return;
+              onClick={() => requestChange(batchOrderStatus, async () => {
                 const ok = await onUpdateStatus(batchOrderStatus as OrderStatusOption);
                 if (ok) setBatchOrderStatus('');
-              }}
+              })}
               disabled={!batchOrderStatus || batchLoading}
               className="h-9 shrink-0 px-3"
             >
@@ -276,11 +284,10 @@ const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
             <Button
               type="button"
               variant="secondary"
-              onClick={async () => {
-                if (!batchPaymentStatus || selectedCount === 0) return;
+              onClick={() => requestChange(batchPaymentStatus, async () => {
                 const ok = await onUpdatePayment(batchPaymentStatus);
                 if (ok) setBatchPaymentStatus('');
-              }}
+              })}
               disabled={!batchPaymentStatus || batchLoading}
               className="h-9 shrink-0 border border-border px-3 font-medium"
             >

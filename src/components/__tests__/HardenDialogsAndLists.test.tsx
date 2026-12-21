@@ -157,6 +157,18 @@ describe('OrderListTable', () => {
 });
 
 describe('CustomerList', () => {
+  it('retries the current filters after a failed read', async () => {
+    fetchCustomers.mockRejectedValueOnce(new Error('網路中斷')).mockResolvedValueOnce([]);
+    const retry = vi.fn();
+    const props = { filters: { search: '測試' }, onCustomerClick: vi.fn(), onCustomersChange: retry };
+    const view = render(<CustomerList {...props} refreshTrigger={0} />);
+    fireEvent.click(await screen.findByRole('button', { name: '立即重試' }));
+    expect(retry).toHaveBeenCalledOnce();
+    view.rerender(<CustomerList {...props} refreshTrigger={1} />);
+    expect(await screen.findByText('無客戶資料')).toBeInTheDocument();
+    expect(fetchCustomers).toHaveBeenLastCalledWith(props.filters);
+  });
+
   it('renders shared pagination for >20 items with aria-current and opens detail on Enter', async () => {
     const customers = Array.from({ length: 25 }, (_, i) => makeCustomer(i + 1));
     fetchCustomers.mockResolvedValue(customers);

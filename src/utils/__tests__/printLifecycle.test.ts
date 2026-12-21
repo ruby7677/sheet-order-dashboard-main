@@ -4,6 +4,13 @@ import { openOrderPrintWindow, printOrders } from '../exportUtils';
 afterEach(() => vi.restoreAllMocks());
 
 describe('order print lifecycle', () => {
+  it('reports a blocked preview without an alert', () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    expect(printOrders([])).toBe(false);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
   it('registers after document.open clears listeners, prints once and keeps preview', () => {
     const listeners = new Map<string, () => void>();
     const calls: string[] = [];

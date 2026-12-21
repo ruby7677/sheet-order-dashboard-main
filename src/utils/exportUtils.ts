@@ -323,7 +323,6 @@ export const openOrderPrintWindow = (): Window | null => {
   // Create a new window for printing
   const printWindow = window.open('', '_blank');
   if (!printWindow) {
-    alert('請允許彈出視窗以列印訂單');
     return null;
   }
   printWindow.document.title = '正在準備列印訂單';
@@ -331,9 +330,9 @@ export const openOrderPrintWindow = (): Window | null => {
   return printWindow;
 };
 
-export const printOrders = (orders: Order[], preparedWindow?: Window): void => {
+export const printOrders = (orders: Order[], preparedWindow?: Window): boolean => {
   const printWindow = preparedWindow ?? openOrderPrintWindow();
-  if (!printWindow || printWindow.closed) { return; }
+  if (!printWindow || printWindow.closed) { return false; }
 
   // Generate HTML for printing
   const htmlContent = `
@@ -495,4 +494,5 @@ export const printOrders = (orders: Order[], preparedWindow?: Window): void => {
 
   printWindow.document.write(htmlContent);
   printWindow.document.close();
+  return true;
 };

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Button } from './ui/button';
 import BatchDeleteConfirmDialog from './BatchDeleteConfirmDialog';
 import ConfirmActionDialog from './ConfirmActionDialog';
 import { fetchOrders, deleteOrder, batchUpdateOrderStatus, batchUpdateOrderPaymentStatus, batchDeleteOrders, clearOrderCache, type BatchDeleteProgress } from '@/services/orderService';
@@ -197,7 +198,9 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
       });
       return;
     }
-    printOrders(selectedOrderData);
+    if (printOrders(selectedOrderData) === false) {
+      toast({ title: '請允許彈出視窗以列印訂單', variant: 'destructive' });
+    }
   };
 
   const handleDeleteOrder = (orderId: string) => {
@@ -359,37 +362,17 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
     await reloadOrders(true, false, failedResults.length > 0 ? failedResults.map(r => r.id) : undefined);
   };
 
-  const handleBatchUpdateStatus = async (status: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單'): Promise<boolean> => {
+  const updateBatch = async (kind: 'status' | 'payment', run: () => ReturnType<typeof batchUpdateOrderStatus>): Promise<boolean> => {
     setBatchLoading(true);
     try {
-      const outcome=await batchUpdateOrderStatus(selected, status,allOrders);
+      const outcome = await run();
       await handleBatchUpdateOutcome(outcome);
       onOrdersChange();
       return true;
-    } catch (error) {
+    } catch {
       toast({
         title: '錯誤',
-        description: '批次更新訂單狀態失敗',
-        variant: 'destructive',
-      });
-      return false;
-    } finally {
-      setBatchLoading(false);
-    }
-  };
-
-  const handleBatchUpdatePayment = async (status: string): Promise<boolean> => {
-    setBatchLoading(true);
-    try {
-      const outcome=await batchUpdateOrderPaymentStatus(selected, status,allOrders);
-      await handleBatchUpdateOutcome(outcome);
-      onOrdersChange();
-      return true;
-    } catch (error) {
-      console.error('批次更新款項狀態失敗:', error);
-      toast({
-        title: '錯誤',
-        description: '批次更新款項狀態失敗',
+        description: kind === 'status' ? '批次更新訂單狀態失敗' : '批次更新款項狀態失敗',
         variant: 'destructive',
       });
       return false;
@@ -405,15 +388,17 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onOrderClick, onOrdersCh
       {loadError && (
         <p role="alert" className="border-b bg-destructive/10 p-3 text-sm text-destructive">
           訂單資料載入失敗，以下保留上次成功資料：{loadError}
+          <Button className="ml-2 h-11" variant="outline" onClick={() => void reloadOrders(true)}>立即重試</Button>
         </p>
       )}
       {/* 批次操作區塊：手機端為固定底部浮動列，桌面端置頂 */}
       {selected.length > 0 && (
         <OrderBatchToolbar
           selectedCount={selected.length}
+          otherPageCount={selected.filter(id => !orders.some(order => order.id === id)).length}
           batchLoading={batchLoading}
-          onUpdateStatus={handleBatchUpdateStatus}
-          onUpdatePayment={handleBatchUpdatePayment}
+          onUpdateStatus={value => updateBatch('status', () => batchUpdateOrderStatus(selected, value, allOrders))}
+          onUpdatePayment={value => updateBatch('payment', () => batchUpdateOrderPaymentStatus(selected, value, allOrders))}
           onBatchDelete={handleBatchDelete}
           onPrintSelected={handlePrintSelected}
           onClearSelection={() => onSelectedChange([])}

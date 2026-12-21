@@ -6,10 +6,12 @@ import type { FilterCriteria } from '@/types/filters';
 const fetchOrders = vi.fn();
 const batchUpdateOrderStatus = vi.fn();
 const toast = vi.fn();
+const updatePayment = vi.fn();
 vi.mock('@/services/orderService', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/orderService')>()),
   fetchOrders: (...args: unknown[]) => fetchOrders(...args),
   batchUpdateOrderStatus: (...args: unknown[]) => batchUpdateOrderStatus(...args),
+  batchUpdateOrderPaymentStatus: (...args: unknown[]) => updatePayment(...args),
   clearOrderCache: vi.fn(),
 }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
@@ -53,11 +55,33 @@ async function runBatchStatus(results: { id: string; success: boolean; message: 
   await waitFor(() => expect(screen.getByText('ORD-C')).toBeInTheDocument());
   fireEvent.change(screen.getByDisplayValue('選擇訂單狀態'), { target: { value: '已出貨' } });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '更新狀態' })); });
+  expect(batchUpdateOrderStatus).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole('button', { name: '確認更新' }));
   await waitFor(() => expect(toast).toHaveBeenCalled());
   return onSelectedChange;
 }
 
 describe('OrderList batch status feedback', () => {
+  it('跨頁選取更新款項可取消，取消不送出', async () => {
+    fetchOrders.mockResolvedValue(Array.from({ length: 21 }, (_, i) => order(String(i), `ORD-${i}`)));
+    render(<OrderList filters={filtersA} {...props} selected={['0', '20']} />);
+    expect(await screen.findByText(/含其他頁 1 筆/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('批次款項狀態'), { target: { value: '已收費' } });
+    fireEvent.click(screen.getByRole('button', { name: '更新款項' }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('含其他頁 1 筆');
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(updatePayment).not.toHaveBeenCalled();
+  });
+
+  it('載入失敗可強制重試', async () => {
+    fetchOrders.mockRejectedValueOnce(Error('離線')).mockResolvedValueOnce(abc);
+    render(<OrderList filters={filtersA} {...props} />);
+    fireEvent.click(await screen.findByRole('button', { name: '立即重試' }));
+    expect(await screen.findByText('ORD-C')).toBeInTheDocument();
+    expect(fetchOrders).toHaveBeenLastCalledWith(filtersA, { forceRefresh: true });
+  });
+
   it('reports partial success with failed order numbers and keeps only failed orders selected', async () => {
     const onSelectedChange = await runBatchStatus([
       { id: 'a', success: true, message: '已更新' },
@@ -87,6 +111,8 @@ describe('OrderList batch status feedback', () => {
     await waitFor(() => expect(screen.getByText('ORD-C')).toBeInTheDocument());
     fireEvent.change(screen.getByDisplayValue('選擇訂單狀態'), { target: { value: '已出貨' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '更新狀態' })); });
+    expect(batchUpdateOrderStatus).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: '確認更新' }));
     await waitFor(() => expect(onSelectedChange).toHaveBeenLastCalledWith(['b']));
   });
 

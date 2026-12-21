@@ -179,6 +179,8 @@ describe('OrderDetail item action state', () => {
     const trigger = screen.getByRole('combobox', { name: '變更訂單狀態' });
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
     fireEvent.click(await screen.findByRole('option', { name: '已出貨' }));
+    expect(updateOrderStatus).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: '確認更新' }));
 
     await waitFor(() => expect(updateOrderStatus).toHaveBeenCalledWith(order.id, '已出貨', order.revision));
     expect(screen.getByRole('button', { name: '編輯商品' })).toBeDisabled();

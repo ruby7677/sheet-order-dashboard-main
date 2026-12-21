@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { fetchCustomers, formatOrderDate, formatPurchasedItems } from '../services/customerService';
 import { CustomerWithStats, CustomerFilterCriteria } from '../types/customer';
 import { useToast } from '@/hooks/use-toast';
+import { Button } from './ui/button';
 import CustomerListMobile from './CustomerListMobile';
 import OrderPagination from './OrderPagination';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -9,6 +10,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 interface CustomerListProps {
   filters: CustomerFilterCriteria;
   onCustomerClick: (customer: CustomerWithStats) => void;
+  refreshTrigger?: number;
   onCustomersChange: () => void;
   onTotalCountChange?: (total: number) => void;
 }
@@ -16,6 +18,8 @@ interface CustomerListProps {
 const CustomerList: React.FC<CustomerListProps> = ({
   filters,
   onCustomerClick,
+  refreshTrigger,
+  onCustomersChange,
   onTotalCountChange,
 }) => {
   const [allCustomers, setAllCustomers] = useState<CustomerWithStats[]>([]);
@@ -59,7 +63,7 @@ const CustomerList: React.FC<CustomerListProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [filters, toast]);
+  }, [filters, toast, refreshTrigger]);
 
   const handlePageChange = (newPage: number) => {
     if (newPage < 1 || newPage > totalPages) return;
@@ -73,6 +77,7 @@ const CustomerList: React.FC<CustomerListProps> = ({
       {loadError && (
         <p role="alert" className="border-b bg-destructive/10 p-3 text-sm text-destructive">
           客戶資料載入失敗：{loadError}
+          <Button variant="outline" className="ml-2 h-11" onClick={onCustomersChange}>立即重試</Button>
         </p>
       )}
 

@@ -106,6 +106,8 @@ describe('OrderListMobile', () => {
     const statusSheet = await screen.findByRole('dialog');
     expect(within(statusSheet).getByText('快速切換訂單狀態')).toBeTruthy();
     fireEvent.click(within(statusSheet).getByRole('button', { name: '已出貨' }));
+    expect(mockUpdateOrderStatus).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: '確認更新' }));
 
     await waitFor(() => {
       expect(mockUpdateOrderStatus).toHaveBeenCalledWith('order-1', '已出貨', 'rev-1');

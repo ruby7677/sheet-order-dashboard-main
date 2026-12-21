@@ -47,6 +47,8 @@ describe('Wave 2 UX improvements', () => {
     expect(within(sheet).getByText('批次更新訂單狀態')).toBeInTheDocument();
 
     fireEvent.click(within(sheet).getByRole('button', { name: '已出貨' }));
+    expect(onUpdateStatus).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: '確認更新' }));
     await waitFor(() => expect(onUpdateStatus).toHaveBeenCalledWith('已出貨'));
 
     fireEvent.click(screen.getByRole('button', { name: '取消選取' }));

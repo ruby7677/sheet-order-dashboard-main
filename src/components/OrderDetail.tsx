@@ -1,3 +1,4 @@
+import { useOrderChangeConfirmation } from '@/hooks/useOrderChangeConfirmation';
 import React, { useState, useEffect } from 'react';
 import HistoricalPriceSetup from './HistoricalPriceSetup';
 import {
@@ -53,6 +54,7 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
   onClose,
   onOrderStatusUpdate,
 }) => {
+  const { requestChange, confirmation } = useOrderChangeConfirmation(`訂單 ${order?.orderNumber}`);
   const isMobile = useIsMobile();
   const [status, setStatus] = useState<'訂單確認中' | '已抄單' | '已出貨' | '取消訂單'>('訂單確認中');
   const [isUpdating, setIsUpdating] = useState(false);
@@ -109,7 +111,9 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
 
   const handlePrint = () => {
     if (!order) return;
-    printOrders([currentOrder || order]);
+    if (printOrders([currentOrder || order]) === false) {
+      toast({ title: '請允許彈出視窗以列印訂單', variant: 'destructive' });
+    }
   };
 
   const handleDelete = () => {
@@ -256,7 +260,7 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
         <div className="grid grid-cols-2 gap-2.5">
           <div className="space-y-1">
             <span className="text-xs font-medium text-muted-foreground">訂單狀態</span>
-            <Select value={status} onValueChange={handleStatusChange} disabled={statusControlsDisabled}>
+            <Select value={status} onValueChange={(value: Order['status']) => requestChange(value, () => handleStatusChange(value))} disabled={statusControlsDisabled}>
               <SelectTrigger className="h-11 w-full bg-background text-sm" aria-label="變更訂單狀態">
                 <SelectValue placeholder="選擇狀態" />
               </SelectTrigger>
@@ -448,6 +452,7 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
         </Dialog>
       )}
 
+      {confirmation}
       <ConfirmActionDialog
         open={confirmDeleteOpen}
         title={`確定要刪除訂單 ${activeOrder.orderNumber} 嗎？`}

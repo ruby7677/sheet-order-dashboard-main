@@ -1,3 +1,4 @@
+import { useOrderChangeConfirmation } from '@/hooks/useOrderChangeConfirmation';
 import React, { useMemo, useState } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
@@ -86,6 +87,7 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
     order: Order;
     field: 'status' | 'payment';
   } | null>(null);
+  const { requestChange, confirmation } = useOrderChangeConfirmation(`訂單 ${quickEdit?.order.orderNumber}`);
   const [updatingQuick, setUpdatingQuick] = useState(false);
 
   const handleQuickStatusPick = async (nextStatus: OrderStatusOption) => {
@@ -335,7 +337,7 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
                       variant={isCurrent ? 'default' : 'outline'}
                       className="h-12 justify-between text-base"
                       disabled={updatingQuick}
-                      onClick={() => void handleQuickStatusPick(option)}
+                      onClick={() => isCurrent ? setQuickEdit(null) : requestChange(option, () => handleQuickStatusPick(option))}
                     >
                       <span>{option}</span>
                       {isCurrent && <span className="text-xs opacity-80">目前狀態</span>}
@@ -361,6 +363,7 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
           </div>
         </SheetContent>
       </Sheet>
+      {confirmation}
     </div>
   );
 };

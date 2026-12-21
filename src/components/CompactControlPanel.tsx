@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import {
   Filter,
   BarChart3,
+  RefreshCw,
   RotateCcw,
   Eye,
   EyeOff,
@@ -24,6 +25,7 @@ interface CompactControlPanelProps {
   selectedCount: number;
   itemType: '訂單' | '客戶';
   defaultExpanded?: boolean;
+  onRefresh?: () => void;
   onResetFilters?: () => void;
   /** 常駐快速列（例如手機現場副駕駛的搜尋欄與單行橫滑快篩膠囊） */
   quickBar?: React.ReactNode;
@@ -43,6 +45,7 @@ const CompactControlPanel: React.FC<CompactControlPanelProps> = ({
   selectedCount,
   itemType,
   defaultExpanded = false,
+  onRefresh,
   onResetFilters,
   quickBar,
   activeFilterCount = 0,
@@ -68,6 +71,12 @@ const CompactControlPanel: React.FC<CompactControlPanelProps> = ({
           {/* 控制按鈕、結果計數與桌面操作鈕 */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
+              {onRefresh && (
+                <Button type="button" variant="outline" size="icon" className="size-11 lg:size-8"
+                  aria-label="重新整理" title="重新整理" onClick={onRefresh}>
+                  <RefreshCw className="size-4" />
+                </Button>
+              )}
               {/* 統計切換 */}
               <Collapsible open={isStatsExpanded} onOpenChange={setIsStatsExpanded}>
                 <CollapsibleTrigger asChild>
