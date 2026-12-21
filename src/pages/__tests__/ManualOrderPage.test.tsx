@@ -30,4 +30,18 @@ describe('manual form',()=>{
   expect(screen.getByRole('button',{name:/安成 · 294647/})).toBeTruthy();
   expect(mock.search).not.toHaveBeenCalled();
  });
+ it('increments quantity via stepper buttons and lists item details in the review summary',async()=>{
+  render(<ManualOrderPage/>);await screen.findByLabelText('合成商品數量');
+  const plusBtn=screen.getByRole('button',{name:'增加 合成商品 數量'});
+  fireEvent.click(plusBtn);fireEvent.click(plusBtn);
+  expect(screen.getByLabelText('合成商品數量')).toHaveValue(2);
+  fireEvent.change(screen.getByLabelText('客戶姓名'),{target:{value:'Synthetic'}});
+  fireEvent.change(screen.getByLabelText('電話'),{target:{value:'0900000000'}});
+  fireEvent.change(screen.getByLabelText('配送方式'),{target:{value:'來店自取'}});
+  fireEvent.change(screen.getByLabelText('到貨／取貨日期'),{target:{value:today}});
+  fireEvent.change(screen.getByLabelText('付款方式與收款狀態'),{target:{value:'bank-unpaid'}});
+  fireEvent.click(screen.getByRole('button',{name:'核對訂單內容'}));
+  expect(screen.getByText('確認這張手抄單')).toBeTruthy();
+  expect(screen.getByText('合成商品 × 2 條')).toBeTruthy();
+ });
 });
