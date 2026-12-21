@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import StatCard from './StatCard';
 import { fetchOrderStats } from '@/services/orderService';
@@ -6,9 +5,9 @@ import { OrderStats } from '@/types/order';
 import { FilterCriteria } from '@/types/filters';
 
 interface DashboardProps {
-  refreshTrigger?: number; // 用於觸發重新載入的計數器
-  compact?: boolean; // 緊湊模式，不顯示外層容器
-  filters?: FilterCriteria; // 與訂單列表相同的篩選條件，統計只計算符合者
+  refreshTrigger?: number;
+  compact?: boolean;
+  filters?: FilterCriteria;
 }
 
 const Dashboard: React.FC<DashboardProps> = ({ refreshTrigger = 0, compact = false, filters }) => {
@@ -23,14 +22,13 @@ const Dashboard: React.FC<DashboardProps> = ({ refreshTrigger = 0, compact = fal
     totalRadishCake: 0,
     totalTaroCake: 0,
     totalHKRadishCake: 0,
-    totaltest: 0
+    totaltest: 0,
   });
 
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState('');
   const [hasLoadedStats, setHasLoadedStats] = useState(false);
 
-  // 載入統計數據（優先複用 orderService 記憶體快取；異動後已由寫入端主動失效快取）
   const loadStats = async (isStale: () => boolean) => {
     setLoading(true);
     setLoadError('');
@@ -49,117 +47,132 @@ const Dashboard: React.FC<DashboardProps> = ({ refreshTrigger = 0, compact = fal
     }
   };
 
-  // 初次載入、refreshTrigger 或篩選條件變化時重新載入；過期的請求結果直接丟棄
   const filtersKey = JSON.stringify(filters ?? {});
   useEffect(() => {
     let stale = false;
     void loadStats(() => stale);
-    return () => { stale = true; };
+    return () => {
+      stale = true;
+    };
   }, [refreshTrigger, filtersKey]);
 
-  // 格式化金額顯示
-  const formatAmount = (amount: number): string => {
-    return new Intl.NumberFormat('zh-TW', {
+  const formatAmount = (amount: number): string =>
+    new Intl.NumberFormat('zh-TW', {
       style: 'currency',
       currency: 'TWD',
       minimumFractionDigits: 0,
-      maximumFractionDigits: 0
+      maximumFractionDigits: 0,
     }).format(amount);
-  };
 
-  const statValue = (value: string | number) => loading ? '...' : loadError && !hasLoadedStats ? '—' : value;
+  const statValue = (value: string | number) =>
+    loading ? '...' : loadError && !hasLoadedStats ? '—' : value;
 
-  // 統計卡片網格 - 響應式設計：手機3欄，平板5欄，桌面7欄
   const statsGrid = (
-    <>
-      {loadError && <p role="alert" className="mb-2 text-sm text-destructive">訂單統計載入失敗，以下保留上次成功資料：{loadError}</p>}
-      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-7 gap-2 sm:gap-3">
-      <StatCard
-        title="總訂單數"
-        value={statValue(stats.total)}
-        compact={true}
-        className="bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-900 border-slate-200 dark:border-slate-700"
-      />
-      <StatCard
-        title="訂單確認中"
-        value={statValue(stats.pending)}
-        compact={true}
-        className="bg-gradient-to-br from-blue-50 to-blue-100 dark:from-blue-900/30 dark:to-blue-800/30 border-blue-200 dark:border-blue-700"
-      />
-      <StatCard
-        title="已抄單"
-        value={statValue(stats.processing)}
-        compact={true}
-        className="bg-gradient-to-br from-orange-50 to-orange-100 dark:from-orange-900/30 dark:to-orange-800/30 border-orange-200 dark:border-orange-700"
-      />
-      <StatCard
-        title="已出貨"
-        value={statValue(stats.completed)}
-        compact={true}
-        className="bg-gradient-to-br from-green-50 to-green-100 dark:from-green-900/30 dark:to-green-800/30 border-green-200 dark:border-green-700"
-      />
-      <StatCard
-        title="取消訂單"
-        value={statValue(stats.canceled)}
-        compact={true}
-        className="bg-gradient-to-br from-red-50 to-red-100 dark:from-red-900/30 dark:to-red-800/30 border-red-200 dark:border-red-700"
-      />
-      <StatCard
-        title="未收費"
-        value={statValue(stats.unpaid)}
-        compact={true}
-        className="bg-gradient-to-br from-yellow-50 to-yellow-100 dark:from-yellow-900/30 dark:to-yellow-800/30 border-yellow-200 dark:border-yellow-700"
-      />
-      <StatCard
-        title="總金額"
-        value={statValue(formatAmount(stats.totalAmount))}
-        compact={true}
-        className="bg-gradient-to-br from-purple-50 to-purple-100 dark:from-purple-900/30 dark:to-purple-800/30 border-purple-200 dark:border-purple-700"
-      />
-      <StatCard
-        title="原味蘿蔔糕"
-        value={statValue(stats.totalRadishCake)}
-        compact={true}
-        className="bg-gradient-to-br from-stone-50 to-stone-100 dark:from-stone-900/30 dark:to-stone-800/30 border-stone-200 dark:border-stone-700"
-      />
-      <StatCard
-        title="芋頭粿"
-        value={statValue(stats.totalTaroCake)}
-        compact={true}
-        className="bg-gradient-to-br from-violet-50 to-violet-100 dark:from-violet-900/30 dark:to-violet-800/30 border-violet-200 dark:border-violet-700"
-      />
-      <StatCard
-        title="台式鹹蘿蔔糕"
-        value={statValue(stats.totalHKRadishCake)}
-        compact={true}
-        className="bg-gradient-to-br from-neutral-50 to-neutral-100 dark:from-neutral-900/30 dark:to-neutral-800/30 border-neutral-200 dark:border-neutral-700"
-      />
-      <StatCard
-        title="鳳梨豆腐乳"
-        value={statValue(stats.totaltest)}
-        compact={true}
-        className="bg-gradient-to-br from-neutral-50 to-neutral-100 dark:from-neutral-900/30 dark:to-neutral-800/30 border-neutral-200 dark:border-neutral-700"
-      />
+    <div className="space-y-3">
+      {loadError && (
+        <p role="alert" className="text-sm text-destructive">
+          訂單統計載入失敗，以下保留上次成功資料：{loadError}
+        </p>
+      )}
+
+      {/* 區塊一：訂單與收款概覽（克制中性卡片＋語意圓點，與 StatusBadge 色彩完全一致） */}
+      <div className="space-y-1.5">
+        <div className="text-xs font-medium text-muted-foreground">訂單與收款概覽</div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+          <StatCard
+            title="總訂單數"
+            value={statValue(stats.total)}
+            compact
+            dotClassName="bg-slate-500 dark:bg-slate-400"
+          />
+          <StatCard
+            title="訂單確認中"
+            value={statValue(stats.pending)}
+            compact
+            dotClassName="bg-[var(--color-status-pending-dot)]"
+            valueClassName="text-[var(--color-status-pending-fg)]"
+          />
+          <StatCard
+            title="已抄單"
+            value={statValue(stats.processing)}
+            compact
+            dotClassName="bg-[var(--color-status-processing-dot)]"
+            valueClassName="text-[var(--color-status-processing-fg)]"
+          />
+          <StatCard
+            title="已出貨"
+            value={statValue(stats.completed)}
+            compact
+            dotClassName="bg-[var(--color-status-completed-dot)]"
+            valueClassName="text-[var(--color-status-completed-fg)]"
+          />
+          <StatCard
+            title="取消訂單"
+            value={statValue(stats.canceled)}
+            compact
+            dotClassName="bg-[var(--color-status-canceled-dot)]"
+            valueClassName="text-[var(--color-status-canceled-fg)]"
+          />
+          <StatCard
+            title="未收費"
+            value={statValue(stats.unpaid)}
+            compact
+            dotClassName="bg-amber-500 dark:bg-amber-400"
+          />
+          <StatCard
+            title="總金額"
+            value={statValue(formatAmount(stats.totalAmount))}
+            compact
+            className="col-span-2 bg-muted/40 sm:col-span-2 lg:col-span-1"
+            dotClassName="bg-primary"
+            valueClassName="text-primary"
+          />
+        </div>
       </div>
-    </>
+
+      {/* 區塊二：主力品項製作總量 */}
+      <div className="space-y-1.5">
+        <div className="text-xs font-medium text-muted-foreground">主力品項數量</div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <StatCard
+            title="原味蘿蔔糕"
+            value={statValue(stats.totalRadishCake)}
+            compact
+            dotClassName="bg-stone-400 dark:bg-stone-500"
+          />
+          <StatCard
+            title="芋頭粿"
+            value={statValue(stats.totalTaroCake)}
+            compact
+            dotClassName="bg-violet-500 dark:bg-violet-400"
+          />
+          <StatCard
+            title="台式鹹蘿蔔糕"
+            value={statValue(stats.totalHKRadishCake)}
+            compact
+            dotClassName="bg-amber-600 dark:bg-amber-400"
+          />
+          <StatCard
+            title="鳳梨豆腐乳"
+            value={statValue(stats.totaltest)}
+            compact
+            dotClassName="bg-yellow-500 dark:bg-yellow-400"
+          />
+        </div>
+      </div>
+    </div>
   );
 
-  // 緊湊模式只返回統計卡片
   if (compact) {
     return statsGrid;
   }
 
-  // 完整模式包含標題和統計卡片
   return (
     <div className="mb-6">
-      {/* 統計卡片標題 */}
-      <div className="flex items-center justify-between mb-4">
+      <div className="mb-4 flex items-center justify-between">
         <h2 className="text-xl font-semibold text-foreground">訂單統計</h2>
-        {loading && (
-          <div className="text-sm text-muted-foreground">更新中...</div>
-        )}
+        {loading && <div className="text-sm text-muted-foreground">更新中...</div>}
       </div>
-
       {statsGrid}
     </div>
   );

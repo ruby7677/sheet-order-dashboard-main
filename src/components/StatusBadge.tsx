@@ -1,33 +1,46 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
 
-// 狀態徽章元件的屬性型別，僅允許四種中文狀態
+type OrderStatus = '訂單確認中' | '已抄單' | '已出貨' | '取消訂單';
+
 interface StatusBadgeProps {
-  /**
-   * 訂單狀態，『訂單確認中』『已抄單』『已出貨』『取消訂單』四種
-   */
-  status: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單';
-  /**
-   * 額外的 className，可選
-   */
+  /** 訂單狀態：訂單確認中／已抄單／已出貨／取消訂單 */
+  status: OrderStatus;
   className?: string;
 }
 
-// 狀態徽章元件，根據訂單狀態顯示不同顏色與文字
-// status: 『訂單確認中』『已抄單』『已出貨』『取消訂單』
+const STATUS_STYLE: Record<OrderStatus, { badge: string; dot: string }> = {
+  '訂單確認中': {
+    badge: 'status-pending',
+    dot: 'bg-[var(--color-status-pending-dot)]',
+  },
+  '已抄單': {
+    badge: 'status-processing',
+    dot: 'bg-[var(--color-status-processing-dot)]',
+  },
+  '已出貨': {
+    badge: 'status-completed',
+    dot: 'bg-[var(--color-status-completed-dot)]',
+  },
+  '取消訂單': {
+    badge: 'status-canceled',
+    dot: 'bg-[var(--color-status-canceled-dot)]',
+  },
+};
+
 const StatusBadge: React.FC<StatusBadgeProps> = ({ status, className }) => {
-  // 狀態對應的顏色 class，可依實際設計調整
-  const badgeClass: Record<'訂單確認中' | '已抄單' | '已出貨' | '取消訂單', string> = {
-    '訂單確認中': 'status-processing', // 例：藍色
-    '已抄單': 'status-processing', // 例：藍色
-    '已出貨': 'status-completed',  // 例：綠色
-    '取消訂單': 'status-canceled'  // 例：紅色
-  };
+  const style = STATUS_STYLE[status] ?? STATUS_STYLE['訂單確認中'];
 
   return (
-    // 顯示中文狀態，並套用對應顏色
-    <span className={cn('status-badge inline-flex shrink-0 whitespace-nowrap align-middle', badgeClass[status], className)}>
-      {status}
+    <span
+      className={cn(
+        'status-badge inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap align-middle',
+        style.badge,
+        className
+      )}
+    >
+      <span aria-hidden="true" className={cn('h-1.5 w-1.5 shrink-0 rounded-full', style.dot)} />
+      <span>{status}</span>
     </span>
   );
 };

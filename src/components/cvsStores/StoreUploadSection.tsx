@@ -189,8 +189,8 @@ export const StoreUploadSection: React.FC<StoreUploadSectionProps> = ({
         )}
 
         {saveSuccessMessage && (
-          <Alert role="status" className="border-green-300 bg-green-50 text-green-950">
-            <CheckCircle2 className="h-4 w-4 text-green-700" />
+          <Alert role="status" className="border-green-300 bg-green-50 text-green-950 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-100">
+            <CheckCircle2 className="h-4 w-4 text-green-700 dark:text-emerald-400" />
             <AlertTitle>儲存成功</AlertTitle>
             <AlertDescription>{saveSuccessMessage}</AlertDescription>
           </Alert>

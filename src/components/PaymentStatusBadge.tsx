@@ -1,24 +1,29 @@
 import React from 'react';
+import { cn } from '@/lib/utils';
 
 interface PaymentStatusBadgeProps {
   status?: string;
+  className?: string;
 }
 
 const statusColorMap: Record<string, string> = {
-  '未收費': 'bg-gray-300 text-gray-700 border-gray-400',
-  '已收費': 'bg-green-100 text-green-700 border-green-400',
-  '待轉帳': 'bg-yellow-100 text-yellow-700 border-yellow-400',
-  '未全款': 'bg-red-100 text-red-700 border-red-400',
-  '特殊': 'bg-purple-100 text-purple-700 border-purple-400',
-  '': 'bg-gray-200 text-gray-400 border-gray-300',
+  '未收費': 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200',
+  '已收費': 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-200',
+  '待轉帳': 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-200',
+  '未全款': 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-700 dark:bg-rose-950/70 dark:text-rose-200',
+  '特殊': 'border-purple-300 bg-purple-50 text-purple-800 dark:border-purple-700 dark:bg-purple-950/70 dark:text-purple-200',
+  '': 'border-border bg-muted text-muted-foreground',
 };
 
-const PaymentStatusBadge: React.FC<PaymentStatusBadgeProps> = ({ status }) => {
+const PaymentStatusBadge: React.FC<PaymentStatusBadgeProps> = ({ status, className }) => {
   const color = statusColorMap[status || ''] || statusColorMap[''];
   return (
     <span
-      className={`inline-block px-2 py-0.5 rounded text-xs border font-medium ${color}`}
-      style={{ minWidth: 48, textAlign: 'center' }}
+      className={cn(
+        'inline-flex min-w-[48px] items-center justify-center whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium',
+        color,
+        className
+      )}
     >
       {status || '-'}
     </span>

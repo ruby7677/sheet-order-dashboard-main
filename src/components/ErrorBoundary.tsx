@@ -55,27 +55,27 @@ class ErrorBoundary extends Component<Props, State> {
       }
 
       return (
-        <div className="min-h-screen flex items-center justify-center bg-gray-100 p-4">
-          <div className="max-w-md w-full bg-white rounded-lg shadow-lg p-6">
+        <div className="min-h-screen flex items-center justify-center bg-background p-4">
+          <div className="max-w-md w-full bg-card border border-border rounded-lg shadow-lg p-6">
             <div className="flex items-center mb-4">
-              <AlertTriangle className="h-8 w-8 text-red-500 mr-3" />
-              <h1 className="text-2xl font-bold text-gray-900">發生錯誤</h1>
+              <AlertTriangle className="h-8 w-8 text-destructive mr-3" />
+              <h1 className="text-2xl font-bold text-foreground">發生錯誤</h1>
             </div>
             
-            <p className="text-gray-600 mb-4">
+            <p className="text-muted-foreground mb-4">
               應用程式發生了未預期的錯誤。我們已記錄此問題並會盡快修復。
             </p>
 
             {process.env.NODE_ENV === 'development' && this.state.error && (
-              <div className="mb-4 p-3 bg-gray-100 rounded text-sm">
-                <p className="font-semibold text-gray-700 mb-1">錯誤詳情：</p>
-                <p className="text-red-600 font-mono">{this.state.error.toString()}</p>
+              <div className="mb-4 p-3 bg-muted rounded text-sm">
+                <p className="font-semibold text-foreground mb-1">錯誤詳情：</p>
+                <p className="text-destructive font-mono">{this.state.error.toString()}</p>
                 {this.state.errorInfo && (
                   <details className="mt-2">
-                    <summary className="cursor-pointer text-gray-600 hover:text-gray-800">
+                    <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
                       顯示堆疊追蹤
                     </summary>
-                    <pre className="mt-2 text-xs overflow-auto">
+                    <pre className="mt-2 text-xs overflow-auto text-foreground">
                       {this.state.errorInfo.componentStack}
                     </pre>
                   </details>

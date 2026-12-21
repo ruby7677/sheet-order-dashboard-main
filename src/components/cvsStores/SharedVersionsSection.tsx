@@ -219,7 +219,7 @@ export const SharedVersionsSection: React.FC<SharedVersionsSectionProps> = ({
         {applyResult && applyResult.ok && applyResult.code === 'APPLIED_STATE_UNSAVED' && (
           <Alert
             role="status"
-            className="border-amber-400 bg-amber-50 text-amber-950 [&>svg]:text-amber-700"
+            className="border-amber-400 bg-amber-50 text-amber-950 [&>svg]:text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-100 dark:[&>svg]:text-amber-400"
           >
             <AlertTriangle className="h-4 w-4" />
             <AlertTitle>已套用門市資料，但狀態紀錄未完全寫入</AlertTitle>
@@ -234,8 +234,8 @@ export const SharedVersionsSection: React.FC<SharedVersionsSectionProps> = ({
         )}
 
         {applyResult && applyResult.ok && applyResult.code === 'APPLIED' && (
-          <Alert role="status" className="border-green-300 bg-green-50 text-green-950">
-            <CheckCircle2 className="h-4 w-4 text-green-700" />
+          <Alert role="status" className="border-green-300 bg-green-50 text-green-950 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-100">
+            <CheckCircle2 className="h-4 w-4 text-green-700 dark:text-emerald-400" />
             <AlertTitle>套用成功</AlertTitle>
             <AlertDescription>
               {applyResult.message || '已將共享門市資料套用至本站，並更新同步狀態。'}
@@ -357,7 +357,7 @@ export const SharedVersionsSection: React.FC<SharedVersionsSectionProps> = ({
             <div className="grid grid-cols-3 gap-2 text-center text-xs sm:text-sm">
               <div className="rounded-md border bg-background p-2.5">
                 <div className="text-muted-foreground">新增門市</div>
-                <div className="mt-0.5 text-base font-bold text-green-700 tabular-nums">
+                <div className="mt-0.5 text-base font-bold text-green-700 dark:text-emerald-400 tabular-nums">
                   +{preview.added_count.toLocaleString()}
                 </div>
               </div>
@@ -369,7 +369,7 @@ export const SharedVersionsSection: React.FC<SharedVersionsSectionProps> = ({
               </div>
               <div className="rounded-md border bg-background p-2.5">
                 <div className="text-muted-foreground">資料變更</div>
-                <div className="mt-0.5 text-base font-bold text-amber-700 tabular-nums">
+                <div className="mt-0.5 text-base font-bold text-amber-700 dark:text-amber-300 tabular-nums">
                   {preview.changed_count.toLocaleString()}
                 </div>
               </div>
@@ -400,7 +400,7 @@ export const SharedVersionsSection: React.FC<SharedVersionsSectionProps> = ({
                           </TableCell>
                           <TableCell
                             className={`text-right tabular-nums ${
-                              diff > 0 ? 'text-green-700' : diff < 0 ? 'text-destructive' : 'text-muted-foreground'
+                              diff > 0 ? 'text-green-700 dark:text-emerald-400' : diff < 0 ? 'text-destructive' : 'text-muted-foreground'
                             }`}
                           >
                             {diff > 0 ? `+${diff}` : diff}

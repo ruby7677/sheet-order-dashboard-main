@@ -1,6 +1,8 @@
 
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   /* 容器配置 */
   --breakpoint-sm: 640px;
@@ -8,55 +10,145 @@
   --breakpoint-lg: 1024px;
   --breakpoint-xl: 1280px;
   --breakpoint-2xl: 1536px;
-  
-  /* 顏色配置 - 使用 hsl() 格式 */
-  --color-border: hsl(214.3, 31.8%, 91.4%);
-  --color-input: hsl(214.3, 31.8%, 91.4%);
-  --color-ring: hsl(217, 91%, 60%);
-  --color-background: hsl(0, 0%, 100%);
-  --color-foreground: hsl(222.2, 84%, 4.9%);
-  
-  --color-primary: hsl(217, 91%, 60%);
+
+  /* 顏色配置 - 淺色預設（深色由 .dark 覆寫同一組語意變數） */
+  --color-border: hsl(214.3, 28%, 88%);
+  --color-input: hsl(214.3, 28%, 88%);
+  --color-ring: hsl(217, 91%, 56%);
+  --color-background: hsl(210, 20%, 98%);
+  --color-foreground: hsl(222.2, 47.4%, 11.2%);
+
+  --color-primary: hsl(217, 91%, 54%);
   --color-primary-foreground: hsl(210, 40%, 98%);
-  
-  --color-secondary: hsl(210, 40%, 96.1%);
+
+  --color-secondary: hsl(210, 32%, 94%);
   --color-secondary-foreground: hsl(222.2, 47.4%, 11.2%);
-  
-  --color-destructive: hsl(0, 84.2%, 60.2%);
+
+  --color-destructive: hsl(0, 78%, 54%);
   --color-destructive-foreground: hsl(210, 40%, 98%);
-  
-  --color-muted: hsl(210, 40%, 96.1%);
-  --color-muted-foreground: hsl(215.4, 16.3%, 46.9%);
-  
-  --color-accent: hsl(210, 40%, 96.1%);
+
+  --color-muted: hsl(210, 28%, 94%);
+  --color-muted-foreground: hsl(215.4, 18%, 40%);
+
+  --color-accent: hsl(210, 32%, 93%);
   --color-accent-foreground: hsl(222.2, 47.4%, 11.2%);
-  
+
   --color-popover: hsl(0, 0%, 100%);
-  --color-popover-foreground: hsl(222.2, 84%, 4.9%);
-  
+  --color-popover-foreground: hsl(222.2, 47.4%, 11.2%);
+
   --color-card: hsl(0, 0%, 100%);
-  --color-card-foreground: hsl(222.2, 84%, 4.9%);
-  
-  --color-sidebar: hsl(0, 0%, 98%);
-  --color-sidebar-foreground: hsl(240, 5.3%, 26.1%);
-  --color-sidebar-primary: hsl(240, 5.9%, 10%);
-  --color-sidebar-primary-foreground: hsl(0, 0%, 98%);
-  --color-sidebar-accent: hsl(240, 4.8%, 95.9%);
-  --color-sidebar-accent-foreground: hsl(240, 5.9%, 10%);
-  --color-sidebar-border: hsl(220, 13%, 91%);
-  --color-sidebar-ring: hsl(217.2, 91.2%, 59.8%);
-  
+  --color-card-foreground: hsl(222.2, 47.4%, 11.2%);
+
+  --color-sidebar: hsl(210, 22%, 97%);
+  --color-sidebar-foreground: hsl(222.2, 30%, 24%);
+  --color-sidebar-primary: hsl(217, 91%, 54%);
+  --color-sidebar-primary-foreground: hsl(210, 40%, 98%);
+  --color-sidebar-accent: hsl(210, 30%, 93%);
+  --color-sidebar-accent-foreground: hsl(222.2, 47.4%, 11.2%);
+  --color-sidebar-border: hsl(214.3, 25%, 88%);
+  --color-sidebar-ring: hsl(217, 91%, 56%);
+
   /* 彈窗遮罩顏色 */
-  --color-overlay: hsl(0, 0%, 0%);
+  --color-overlay: hsl(222, 47%, 6%);
   --color-overlay-foreground: hsl(0, 0%, 100%);
-  
-  /* 自定義狀態顏色 */
-  --color-status-processing: #F97316;
-  --color-status-completed: #10B981;
-  --color-status-canceled: #EF4444;
-  
+
+  /* 訂單狀態語意色（四階段明確區隔，淺／深雙主題皆達 WCAG AA >=4.5:1） */
+  --color-status-pending-bg: hsl(214, 95%, 93%);
+  --color-status-pending-fg: hsl(221, 83%, 34%);
+  --color-status-pending-border: hsl(213, 94%, 80%);
+  --color-status-pending-dot: hsl(221, 83%, 53%);
+
+  --color-status-processing-bg: hsl(38, 100%, 92%);
+  --color-status-processing-fg: hsl(28, 88%, 29%);
+  --color-status-processing-border: hsl(36, 92%, 72%);
+  --color-status-processing-dot: hsl(28, 90%, 48%);
+
+  --color-status-completed-bg: hsl(152, 76%, 91%);
+  --color-status-completed-fg: hsl(158, 76%, 24%);
+  --color-status-completed-border: hsl(152, 62%, 72%);
+  --color-status-completed-dot: hsl(158, 72%, 38%);
+
+  --color-status-canceled-bg: hsl(355, 86%, 94%);
+  --color-status-canceled-fg: hsl(348, 74%, 34%);
+  --color-status-canceled-border: hsl(353, 80%, 82%);
+  --color-status-canceled-dot: hsl(350, 78%, 50%);
+
+  /* 舊變數別名保留相容性 */
+  --color-status-processing: var(--color-status-processing-bg);
+  --color-status-completed: var(--color-status-completed-bg);
+  --color-status-canceled: var(--color-status-canceled-bg);
+
   /* 邊框圓角 */
   --radius: 0.5rem;
+}
+
+/* 完整深色主題 Token（階梯式深岩灰藍，非機械反轉） */
+:root {
+  color-scheme: light;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --color-background: hsl(222, 24%, 10%);
+  --color-foreground: hsl(210, 25%, 94%);
+
+  --color-card: hsl(222, 22%, 14%);
+  --color-card-foreground: hsl(210, 25%, 94%);
+
+  --color-popover: hsl(222, 22%, 17%);
+  --color-popover-foreground: hsl(210, 25%, 94%);
+
+  --color-primary: hsl(217, 91%, 64%);
+  --color-primary-foreground: hsl(222, 47%, 10%);
+
+  --color-secondary: hsl(222, 18%, 20%);
+  --color-secondary-foreground: hsl(210, 25%, 92%);
+
+  --color-muted: hsl(222, 18%, 19%);
+  --color-muted-foreground: hsl(215, 16%, 68%);
+
+  --color-accent: hsl(222, 20%, 22%);
+  --color-accent-foreground: hsl(210, 25%, 95%);
+
+  --color-destructive: hsl(0, 74%, 60%);
+  --color-destructive-foreground: hsl(210, 40%, 98%);
+
+  --color-border: hsl(217, 18%, 26%);
+  --color-input: hsl(217, 18%, 28%);
+  --color-ring: hsl(217, 91%, 64%);
+
+  --color-sidebar: hsl(222, 24%, 12%);
+  --color-sidebar-foreground: hsl(210, 22%, 88%);
+  --color-sidebar-primary: hsl(217, 91%, 64%);
+  --color-sidebar-primary-foreground: hsl(222, 47%, 10%);
+  --color-sidebar-accent: hsl(222, 20%, 20%);
+  --color-sidebar-accent-foreground: hsl(210, 25%, 95%);
+  --color-sidebar-border: hsl(217, 18%, 24%);
+  --color-sidebar-ring: hsl(217, 91%, 64%);
+
+  --color-overlay: hsl(222, 40%, 4%);
+
+  /* 深色模式訂單狀態語意色（深底淺字，保留高辨識對比） */
+  --color-status-pending-bg: hsl(221, 52%, 22%);
+  --color-status-pending-fg: hsl(213, 94%, 84%);
+  --color-status-pending-border: hsl(217, 56%, 38%);
+  --color-status-pending-dot: hsl(213, 94%, 68%);
+
+  --color-status-processing-bg: hsl(30, 56%, 22%);
+  --color-status-processing-fg: hsl(38, 96%, 82%);
+  --color-status-processing-border: hsl(32, 60%, 38%);
+  --color-status-processing-dot: hsl(36, 95%, 60%);
+
+  --color-status-completed-bg: hsl(158, 48%, 19%);
+  --color-status-completed-fg: hsl(152, 76%, 80%);
+  --color-status-completed-border: hsl(156, 48%, 34%);
+  --color-status-completed-dot: hsl(152, 70%, 54%);
+
+  --color-status-canceled-bg: hsl(350, 44%, 22%);
+  --color-status-canceled-fg: hsl(352, 90%, 84%);
+  --color-status-canceled-border: hsl(350, 48%, 38%);
+  --color-status-canceled-dot: hsl(352, 86%, 66%);
 }
 
 @utility border-border {
@@ -344,31 +436,40 @@
 }
 
 @utility status-badge {
-  padding: 0.25rem 0.5rem;
+  padding: 0.2rem 0.55rem;
   font-size: 0.75rem;
   line-height: 1rem;
-  font-weight: 500;
+  font-weight: 600;
   border-radius: 9999px;
-  color: white;
+  border-width: 1px;
+  border-style: solid;
+}
+
+@utility status-pending {
+  background-color: var(--color-status-pending-bg);
+  color: var(--color-status-pending-fg);
+  border-color: var(--color-status-pending-border);
 }
 
 @utility status-processing {
-  background-color: var(--color-status-processing);
+  background-color: var(--color-status-processing-bg);
+  color: var(--color-status-processing-fg);
+  border-color: var(--color-status-processing-border);
 }
 
 @utility status-completed {
-  background-color: var(--color-status-completed);
+  background-color: var(--color-status-completed-bg);
+  color: var(--color-status-completed-fg);
+  border-color: var(--color-status-completed-border);
 }
 
 @utility status-canceled {
-  background-color: var(--color-status-canceled);
+  background-color: var(--color-status-canceled-bg);
+  color: var(--color-status-canceled-fg);
+  border-color: var(--color-status-canceled-border);
 }
 
-
-/* Dark mode variants will be handled automatically by Tailwind v4 */
-
 @layer base {
-  /* Tailwind V4 邊框顏色修復 - 覆蓋預設的 currentColor */
   *,
   *::before,
   *::after {
@@ -380,6 +481,12 @@
     color: var(--color-foreground);
     font-family: 'Noto Sans TC', sans-serif;
     line-height: 1.6;
+    caret-color: var(--color-primary);
+  }
+
+  ::selection {
+    background-color: color-mix(in srgb, var(--color-primary) 24%, transparent);
+    color: var(--color-foreground);
   }
 
   /* 修復預設邊框顏色 */
@@ -387,24 +494,28 @@
     border-color: var(--color-border);
   }
 
-  /* 修復按鈕邊框 */
   button {
     border-color: var(--color-border);
   }
 
-  /* 修復輸入框邊框 */
   input, textarea, select {
     border-color: var(--color-input);
   }
 
-  /* 修復 div 和 li 元素的邊框 */
   div, li, ul, ol {
     border-color: var(--color-border);
   }
 
-  /* 確保所有邊框相關的偽元素也使用正確顏色 */
-  [class*="border"] {
-    border-color: var(--color-border);
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
