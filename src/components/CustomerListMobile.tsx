@@ -77,7 +77,7 @@ const CustomerListMobile: React.FC<CustomerListMobileProps> = ({
               {sanitizedTel ? (
                 <a
                   href={`tel:${sanitizedTel}`}
-                  className="inline-flex min-h-8 items-center gap-1 font-mono text-xs text-primary underline-offset-2 hover:underline"
+                  className="inline-flex min-h-11 items-center gap-1 font-mono text-xs text-primary underline-offset-2 hover:underline"
                 >
                   <Phone className="h-3.5 w-3.5" />
                   {customer.phone}

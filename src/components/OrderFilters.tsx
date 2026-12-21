@@ -24,6 +24,8 @@ interface OrderFiltersProps {
   onFilterChange: (filters: Partial<FilterCriteria>) => void;
   /** 可選外部同步值（供現場副駕駛快篩膠囊與 Active Filter Chips 雙向同步） */
   value?: FilterCriteria;
+  /** 搭配頂部常駐快搜列時隱藏重複搜尋欄位 */
+  hideSearch?: boolean;
 }
 
 export interface OrderFiltersRef {
@@ -37,7 +39,7 @@ const parseLocalDate = (iso?: string): Date | undefined => {
   return new Date(parts[0], parts[1] - 1, parts[2]);
 };
 
-const OrderFilters = forwardRef<OrderFiltersRef, OrderFiltersProps>(({ onFilterChange, value }, ref) => {
+const OrderFilters = forwardRef<OrderFiltersRef, OrderFiltersProps>(({ onFilterChange, value, hideSearch = false }, ref) => {
   const [status, setStatus] = useState<string>('所有狀態');
   const [deliveryMethod, setDeliveryMethod] = useState<string>('所有配送方式');
   const [paymentStatus, setPaymentStatus] = useState<string>('所有付款狀態');
@@ -208,9 +210,11 @@ const OrderFilters = forwardRef<OrderFiltersRef, OrderFiltersProps>(({ onFilterC
         </div>
       </div>
 
-      {/* 第二行：日期區間與搜尋 */}
+      {/* 第二行：日期區間（與選配搜尋） */}
       <div className="space-y-2">
-        <div className="text-xs font-medium text-muted-foreground">配送／到貨日期區間與搜尋</div>
+        <div className="text-xs font-medium text-muted-foreground">
+          {hideSearch ? '配送／到貨日期區間' : '配送／到貨日期區間與搜尋'}
+        </div>
         <div className="flex flex-wrap gap-2" role="group" aria-label="配送／到貨日期快捷篩選">
           <Button type="button" variant="outline" size="sm" className="h-11 px-3 sm:h-8" onClick={() => applyDeliveryPeriod('previous')}>
             上週三～六
@@ -222,7 +226,7 @@ const OrderFilters = forwardRef<OrderFiltersRef, OrderFiltersProps>(({ onFilterC
             下週三～六
           </Button>
         </div>
-        <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
+        <div className={`grid grid-cols-1 gap-2 ${hideSearch ? 'sm:grid-cols-2' : 'lg:grid-cols-3'}`}>
           <div className="space-y-1">
             <label htmlFor={startDateId} className="text-xs font-medium text-muted-foreground">開始日期</label>
             <Popover>
@@ -275,42 +279,44 @@ const OrderFilters = forwardRef<OrderFiltersRef, OrderFiltersProps>(({ onFilterC
             </Popover>
           </div>
 
-          <div className="space-y-1">
-            <label htmlFor={searchId} className="text-xs font-medium text-muted-foreground">搜尋訂單</label>
-            <form onSubmit={handleSearch} className="flex gap-1.5">
-              <Input
-                id={searchId}
-                placeholder="搜尋訂單編號、姓名或電話"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="h-11 flex-1 text-base sm:h-9 sm:text-sm"
-              />
-              {search !== '' && (
+          {!hideSearch && (
+            <div className="space-y-1">
+              <label htmlFor={searchId} className="text-xs font-medium text-muted-foreground">搜尋訂單</label>
+              <form onSubmit={handleSearch} className="flex gap-1.5">
+                <Input
+                  id={searchId}
+                  placeholder="搜尋訂單編號、姓名或電話"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="h-11 flex-1 text-base sm:h-9 sm:text-sm"
+                />
+                {search !== '' && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label="清除搜尋"
+                    onClick={() => {
+                      setSearch('');
+                      updateAllFilters({ search: '' });
+                    }}
+                    className="h-11 w-11 px-2 sm:h-9 sm:w-9"
+                  >
+                    <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                  </Button>
+                )}
                 <Button
-                  type="button"
-                  variant="ghost"
+                  type="submit"
+                  variant="outline"
                   size="sm"
-                  aria-label="清除搜尋"
-                  onClick={() => {
-                    setSearch('');
-                    updateAllFilters({ search: '' });
-                  }}
-                  className="h-11 w-11 px-2 sm:h-9 sm:w-9"
+                  aria-label="套用搜尋"
+                  className="h-11 w-11 px-2 hover:bg-primary/10 sm:h-9 sm:w-9"
                 >
-                  <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                  <Search className="h-4 w-4 text-primary sm:h-3.5 sm:w-3.5" />
                 </Button>
-              )}
-              <Button
-                type="submit"
-                variant="outline"
-                size="sm"
-                aria-label="套用搜尋"
-                className="h-11 w-11 px-2 hover:bg-primary/10 sm:h-9 sm:w-9"
-              >
-                <Search className="h-4 w-4 text-primary sm:h-3.5 sm:w-3.5" />
-              </Button>
-            </form>
-          </div>
+              </form>
+            </div>
+          )}
         </div>
       </div>
     </div>

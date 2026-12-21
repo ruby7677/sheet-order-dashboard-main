@@ -107,7 +107,7 @@ export const OrderCopilotQuickBar: React.FC<OrderCopilotQuickBarProps> = ({
                 setSearchInput('');
                 onUpdateFilters({ search: '' });
               }}
-              className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="absolute right-0.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground sm:h-8 sm:w-8"
             >
               <X className="h-4 w-4" />
             </button>
@@ -237,16 +237,16 @@ export const OrderActiveFilterChips: React.FC<OrderActiveFilterChipsProps> = ({
         <Badge
           key={chip.key}
           variant="secondary"
-          className="h-7 gap-1 pl-2.5 pr-1 text-xs font-normal"
+          className="min-h-9 gap-1.5 pl-3 pr-1 text-xs font-normal sm:min-h-7 sm:pl-2.5"
         >
           <span>{chip.label}</span>
           <button
             type="button"
             aria-label={`移除條件 ${chip.label}`}
             onClick={chip.onClear}
-            className="inline-flex h-5 w-5 items-center justify-center rounded-full hover:bg-foreground/10"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-foreground/10 sm:h-6 sm:w-6"
           >
-            <X className="h-3 w-3" />
+            <X className="h-3.5 w-3.5" />
           </button>
         </Badge>
       ))}
@@ -306,20 +306,20 @@ export const OrderMobileMoreMenu: React.FC<OrderMobileMoreMenuProps> = ({
       <DropdownMenuLabel>匯出、列印與檢查</DropdownMenuLabel>
       <DropdownMenuSeparator />
       <DropdownMenuItem className="min-h-11 cursor-pointer gap-2" onClick={onDuplicateOrdersClick}>
-        <AlertTriangle className="h-4 w-4 text-amber-600" />
+        <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
         <span>檢查重複訂單（{duplicateCount}）</span>
       </DropdownMenuItem>
       <DropdownMenuItem className="min-h-11 cursor-pointer gap-2" onClick={onPrintSelected}>
-        <Printer className="h-4 w-4 text-orange-600" />
+        <Printer className="h-4 w-4 text-orange-600 dark:text-orange-400" />
         <span>列印已選訂單{selectedCount > 0 ? `（${selectedCount}）` : ''}</span>
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem className="min-h-11 cursor-pointer gap-2" onClick={onDownloadBlackCatXls}>
-        <Download className="h-4 w-4 text-blue-600" />
+        <Download className="h-4 w-4 text-blue-600 dark:text-blue-400" />
         <span>匯出黑貓宅配單</span>
       </DropdownMenuItem>
       <DropdownMenuItem className="min-h-11 cursor-pointer gap-2" onClick={onDownloadQuickStoreXlsx}>
-        <Download className="h-4 w-4 text-green-600" />
+        <Download className="h-4 w-4 text-green-600 dark:text-emerald-400" />
         <span>匯出 7-11 快速到店單</span>
       </DropdownMenuItem>
     </DropdownMenuContent>

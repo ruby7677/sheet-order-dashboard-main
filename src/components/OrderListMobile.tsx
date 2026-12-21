@@ -233,8 +233,8 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
                 )}
               </div>
 
-              {/* 第 2 列：客戶姓名＋可撥打電話＋重複警示 */}
-              <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pl-9">
+              {/* 第 2 列：客戶姓名＋可撥打電話＋重複警示（取消 pl-9 釋放 375px 橫向空間） */}
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <span className="font-semibold text-foreground break-words">
                   {order.customer.name}
                 </span>
@@ -242,7 +242,7 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
                   {sanitizedTel ? (
                     <a
                       href={`tel:${sanitizedTel}`}
-                      className="inline-flex min-h-8 items-center gap-1 font-mono text-sm text-primary underline-offset-2 hover:underline"
+                      className="inline-flex min-h-11 items-center gap-1 font-mono text-sm text-primary underline-offset-2 hover:underline"
                     >
                       <Phone className="h-3.5 w-3.5" />
                       {order.customer.phone}
@@ -259,7 +259,7 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
               </div>
 
               {/* 第 3 列：商品摘要＋備註摘要 */}
-              <div className="mt-2 space-y-1.5 pl-9">
+              <div className="mt-1.5 space-y-1.5">
                 <p className="line-clamp-2 break-words text-sm text-foreground/90">
                   {order.items.length > 0
                     ? order.items.map((item) => `${item.product} ×${item.quantity}`).join('、')
@@ -274,9 +274,9 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
                 )}
               </div>
 
-              {/* 第 4 列：就地快切狀態／款項膠囊＋金額 */}
+              {/* 第 4 列：44px 就地快切狀態／款項膠囊＋金額 */}
               <div
-                className="mt-2.5 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 pl-9"
+                className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 pt-2"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -285,7 +285,7 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
                     disabled={!canQuickEdit}
                     onClick={() => setQuickEdit({ order, field: 'status' })}
                     aria-label={`快速變更 ${order.orderNumber} 訂單狀態`}
-                    className="inline-flex min-h-9 items-center gap-1 rounded-full pr-1 transition-opacity hover:opacity-85 disabled:opacity-60"
+                    className="inline-flex min-h-11 items-center gap-1 rounded-full pr-1 transition-opacity hover:opacity-85 disabled:opacity-60"
                   >
                     <StatusBadge status={order.status} />
                     {canQuickEdit && <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />}
@@ -296,7 +296,7 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
                     disabled={!canQuickEdit}
                     onClick={() => setQuickEdit({ order, field: 'payment' })}
                     aria-label={`快速變更 ${order.orderNumber} 款項狀態`}
-                    className="inline-flex min-h-9 items-center gap-1 rounded-full pr-1 transition-opacity hover:opacity-85 disabled:opacity-60"
+                    className="inline-flex min-h-11 items-center gap-1 rounded-full pr-1 transition-opacity hover:opacity-85 disabled:opacity-60"
                   >
                     <PaymentStatusBadge status={order.paymentStatus} />
                     {canQuickEdit && <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />}

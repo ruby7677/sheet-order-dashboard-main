@@ -139,18 +139,18 @@ const CompactControlPanel: React.FC<CompactControlPanelProps> = ({
               </div>
             </div>
 
-            {/* 手機「⋯ 更多」收合選單（避免 4 顆寬按鈕佔掉首屏） */}
+            {/* 手機／平板 (<1024px)「⋯ 更多」收合選單（避免 768px 攤開 4 顆寬鈕折行） */}
             {mobileMoreMenu && (
-              <div className="flex items-center md:hidden">
+              <div className="flex items-center lg:hidden">
                 {mobileMoreMenu}
               </div>
             )}
 
-            {/* 桌面完整操作鈕 */}
+            {/* 桌面 (>=1024px) 完整操作鈕 */}
             <div
               className={cn(
                 'flex-wrap items-center gap-2 [&>button]:min-h-11 sm:[&>button]:min-h-0',
-                mobileMoreMenu ? 'hidden md:flex' : 'flex'
+                mobileMoreMenu ? 'hidden lg:flex' : 'flex'
               )}
             >
               {actionButtons}

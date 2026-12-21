@@ -404,6 +404,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
                   ref={orderFiltersRef}
                   value={filters}
                   onFilterChange={handleFilterChange}
+                  hideSearch
                 />
               }
               onResetFilters={handleResetOrderFilters}

@@ -53,12 +53,14 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
         <thead className="border-b border-border bg-muted/60">
           <tr className="text-left text-muted-foreground">
             <th className="w-11 p-2.5 font-semibold xl:w-12 xl:p-3">
-              <Checkbox
-                checked={orders.length > 0 && orders.every((order) => selectedSet.has(order.id))}
-                onCheckedChange={(checked) => onSelectAll(!!checked)}
-                aria-label="全選本頁訂單"
-                className="border-input"
-              />
+              <label className="-m-2 flex min-h-11 min-w-11 items-center justify-center">
+                <Checkbox
+                  checked={orders.length > 0 && orders.every((order) => selectedSet.has(order.id))}
+                  onCheckedChange={(checked) => onSelectAll(!!checked)}
+                  aria-label="全選本頁訂單"
+                  className="border-input"
+                />
+              </label>
             </th>
             <th className="w-24 p-2.5 font-semibold xl:w-20 xl:p-3 xl:text-center">
               <span className="text-xs">訂單編號</span>
@@ -238,7 +240,7 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="h-11 w-11 text-muted-foreground opacity-100 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 xl:opacity-0 xl:group-hover:opacity-100"
+                      className="h-11 w-11 text-muted-foreground opacity-100 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 xl:opacity-50 xl:group-hover:opacity-100"
                       onClick={() => onDeleteOrder(order.id)}
                       aria-label={`刪除訂單 ${order.orderNumber}`}
                     >
