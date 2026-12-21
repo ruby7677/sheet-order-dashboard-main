@@ -93,9 +93,10 @@ describe('OrderOperationsPage paged lists', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<OrderOperationsPage />);
-
+    const onPendingCountChange = vi.fn();
+    render(<OrderOperationsPage onPendingCountChange={onPendingCountChange} />);
     expect(await screen.findByText(/下單／通知載入失敗/)).toBeTruthy();
+    expect(onPendingCountChange).toHaveBeenLastCalledWith(undefined);
     expect(await screen.findByText(/QA_MANAGEMENT_STAYS_VISIBLE/)).toBeTruthy();
     expect(await screen.findByText(/QA_AUDIT_STAYS_VISIBLE/)).toBeTruthy();
     const summary = screen.getByTestId('operations-alert-summary');
@@ -206,8 +207,10 @@ describe('OrderOperationsPage paged lists', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<OrderOperationsPage />);
+    const onPendingCountChange = vi.fn();
+    render(<OrderOperationsPage onPendingCountChange={onPendingCountChange} />);
     expect(await screen.findByText('已載入 50 / 100 筆。')).toBeTruthy();
+    expect(onPendingCountChange).toHaveBeenLastCalledWith(201);
     expect(screen.getByText('已載入 50 / 101 筆。')).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(screen.getByText('尚有未載入項目；提醒摘要目前不是全量。')).toBeTruthy();
@@ -220,6 +223,7 @@ describe('OrderOperationsPage paged lists', () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(requestUrl(fetchMock.mock.calls[3][0]).searchParams.get('cursor')).toBe('management-page-2');
 
+    fireEvent.click(screen.getByRole('tab', { name: /下單／通知/ }));
     fireEvent.click(screen.getByRole('button', { name: '載入更多下單／通知' }));
     await waitFor(() => expect(screen.getByText('已載入 100 / 101 筆。')).toBeTruthy());
     expect(screen.getByRole('button', { name: '載入更多下單／通知' })).toBeTruthy();
@@ -254,6 +258,7 @@ describe('OrderOperationsPage paged lists', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     render(<OrderOperationsPage />);
+    fireEvent.click(screen.getByRole('tab', { name: /下單／通知/ }));
     expect(await screen.findByRole('button', { name: '載入更多下單／通知' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '載入更多下單／通知' }));
     expect(await screen.findByText(/下單／通知的資料快照已更新，請重新讀取整份清單/)).toBeTruthy();
@@ -289,6 +294,7 @@ describe('OrderOperationsPage paged lists', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     render(<OrderOperationsPage />);
+    fireEvent.click(screen.getByRole('tab', { name: /下單／通知/ }));
     expect(await screen.findByRole('button', { name: '載入更多下單／通知' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '載入更多下單／通知' }));
 
@@ -323,6 +329,7 @@ describe('OrderOperationsPage paged lists', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     render(<OrderOperationsPage />);
+    fireEvent.click(screen.getByRole('tab', { name: /紀錄/ }));
     expect(await screen.findByRole('button', { name: '載入更多操作紀錄' })).toBeTruthy();
     const summary = screen.getByTestId('operations-alert-summary');
     expect(summary.textContent).not.toContain('已完整載入管理及下單／通知清單，目前沒有逾時或簡訊待核對事項。');
@@ -377,9 +384,9 @@ describe('OrderOperationsPage paged lists', () => {
     expect(screen.getByTestId('operations-alert-summary').textContent).toContain('下單／通知摘要分頁資料不一致');
   });
 
-  it('shows close_sms_unresolved button for skipped SMS outcomes on primary-present orders', async () => {
+  it.each(['skipped', 'not_attempted'])('counts %s SMS outcomes and offers a verified close action', async (smsState) => {
     const skippedCheckout = checkoutRow('skipped-sms-order', new Date().toISOString(), {
-      smsState: 'skipped',
+      smsState,
       smsReason: 'invalid_mobile_or_message',
       primaryPresent: true,
     });
@@ -393,7 +400,16 @@ describe('OrderOperationsPage paged lists', () => {
 
     render(<OrderOperationsPage />);
 
-    expect(await screen.findByText(/簡訊未送出（系統略過/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: '已核對簡訊紀錄並結案' })).toBeTruthy();
+    const checkout = await screen.findByRole('tab', { name: /下單／通知 1 筆/ });
+    fireEvent.keyDown(screen.getByRole('tab', { name: /管理/ }), { key: 'ArrowRight' });
+    expect(screen.getByTestId('operations-alert-summary')).toHaveTextContent('簡訊結果待核對：1 筆');
+    expect(screen.queryByText(/目前沒有逾時或簡訊待核對事項/)).toBeNull();
+    expect(checkout).toHaveFocus();
+    expect(checkout).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText(/簡訊未送出，請先聯絡顧客/)).toBeVisible();
+    expect(screen.getByText('確認訂單已寫入')).not.toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '已核對簡訊紀錄並結案' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('填寫核對依據');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

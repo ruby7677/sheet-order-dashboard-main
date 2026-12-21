@@ -25,6 +25,7 @@ interface ModernSidebarProps {
   pageMode: PageMode;
   onPageModeChange: (mode: PageMode) => void;
   orderStats?: { total: number };
+  pendingCount?: number;
   customerStats?: { total: number };
   className?: string;
   /** 受控行動抽屜開關（由 AdminPageShell 統一觸發時傳入） */
@@ -114,7 +115,7 @@ const SidebarContent: React.FC<SidebarContentProps> = ({
             <Icon className={cn('h-5 w-5', isActive && 'text-primary-foreground')} />
             {isCompact && hasBadge && (
               <Badge
-                variant={isActive ? 'secondary' : 'default'}
+                variant={item.id === 'operations' ? 'danger' : isActive ? 'secondary' : 'default'}
                 className="absolute -top-1.5 -right-2 h-4 min-w-4 justify-center rounded-full px-1 py-0 text-[10px] leading-none tabular-nums"
                 aria-hidden="true"
               >
@@ -130,7 +131,7 @@ const SidebarContent: React.FC<SidebarContentProps> = ({
                 <div className="ml-auto flex shrink-0 items-center gap-1">
                   {hasBadge && (
                     <Badge
-                      variant={isActive ? 'secondary' : 'default'}
+                      variant={item.id === 'operations' ? 'danger' : isActive ? 'secondary' : 'default'}
                       className="h-5 min-w-5 shrink-0 px-1.5 text-xs tabular-nums"
                       aria-label={`${item.badgeLabel} ${item.badge}`}
                     >
@@ -219,6 +220,7 @@ const ModernSidebar: React.FC<ModernSidebarProps> = ({
   pageMode,
   onPageModeChange,
   orderStats,
+  pendingCount,
   customerStats,
   className,
   mobileOpen,
@@ -277,6 +279,8 @@ const ModernSidebar: React.FC<ModernSidebarProps> = ({
       label: '待辦對帳',
       icon: ClipboardCheck,
       group: 'daily',
+      badge: pendingCount,
+      badgeLabel: '待辦筆數',
       description: '待確認操作與紀錄',
       onClick: () => onPageModeChange('operations')
     },

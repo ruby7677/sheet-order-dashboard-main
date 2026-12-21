@@ -30,6 +30,7 @@ import { CustomerWithStats, CustomerFilterCriteria } from '../types/customer';
 import { FilterCriteria } from '../types/filters';
 import { fetchOrders, detectDuplicateOrders, DuplicateGroup } from '@/services/orderService';
 import { clearCustomerCache, fetchCustomers, getCustomerStats } from '@/services/customerService';
+import { usePendingCount } from '@/hooks/usePendingCount';
 import { useOrderExports } from '@/hooks/useOrderExports';
 import { Download, Printer, AlertTriangle } from 'lucide-react';
 import { DuplicateOrderBanner } from '@/components/DuplicateOrderBanner';
@@ -103,6 +104,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
   const [filteredOrderCount, setFilteredOrderCount] = useState(0);
   const [customerStats, setCustomerStats] = useState({ total: 0, filteredTotal: 0 });
   const [dashboardRefreshTrigger, setDashboardRefreshTrigger] = useState(0);
+  const { pendingCount, setPendingCount } = usePendingCount(pageMode === 'operations', dashboardRefreshTrigger);
   const { toast } = useToast();
 
   const [duplicateGroups, setDuplicateGroups] = useState<DuplicateGroup[]>([]);
@@ -275,6 +277,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
         onPageModeChange={setPageMode}
         orderStats={{ total: orderTotal }}
         customerStats={{ total: customerStats.total }}
+        pendingCount={pendingCount}
         headerBadgeCount={headerBadgeCount}
         hideBottomNav={pageMode === 'orders' && selected.length > 0}
       >
@@ -450,7 +453,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
         )}
 
         <Suspense fallback={LazyPageFallback}>
-          {pageMode === 'operations' && <OrderOperationsPage />}
+          {pageMode === 'operations' && <OrderOperationsPage onPendingCountChange={setPendingCount} />}
           {pageMode === 'manual' && (
             <ManualOrderPage
               initialCustomer={manualCustomer}

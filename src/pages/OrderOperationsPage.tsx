@@ -1,3 +1,4 @@
+import { ManagementCard, CheckoutCard, AuditCard, type Management, type Checkout, type Audit } from '@/components/OperationCards';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ReconcileReasonDialog } from '@/components/ReconcileReasonDialog';
@@ -10,35 +11,6 @@ import {
   type OperationsEndpoint,
   type OperationsPageState,
 } from '@/services/operationsPagination';
-
-interface Management {
-  id: string;
-  order_id: string;
-  kind: string;
-  actor: string;
-  created_at: string;
-  phase: string;
-}
-
-interface Checkout {
-  order_id: string;
-  customer_name: string;
-  phone_tail: string;
-  created_at: string;
-  phase: string;
-  customer_pending: boolean;
-  stock_pending: boolean;
-  sms_state: string;
-  sms_reason: string;
-  primary_present: boolean;
-}
-
-interface Audit extends Management {
-  before_fields: string;
-  after_fields: string;
-  resolved_by?: string;
-  resolution_reason?: string;
-}
 
 type SectionLoadState = 'loading' | 'success' | 'error';
 type FailedAction = 'refresh' | 'more' | null;
@@ -80,22 +52,6 @@ function classifyPageError(error: unknown): Exclude<SectionErrorKind, null> {
   if (error instanceof OperationsPaginationError && error.kind === 'invalid') return 'invalid';
   return 'other';
 }
-
-const labels: Record<string, string> = {
-  items: '商品與金額',
-  status: '訂單狀態',
-  payment: '款項狀態',
-  delete: '刪除存檔',
-  pricing: '確認成交單價',
-};
-
-const columnLabels: Record<string, string> = {
-  '8': '商品',
-  '9': '金額',
-  '14': '訂單狀態',
-  '15': '款項狀態',
-  '17': '存檔時間',
-};
 
 function useOperationsSection<T>(
   endpoint: OperationsEndpoint,
@@ -206,7 +162,7 @@ function SectionProgress<T>({
         {section.status === 'loading' && page && <p role="status">重新讀取中，仍顯示上次成功資料。</p>}
         {section.status === 'error' && <p role="alert" className="text-destructive">{listFailureText(section, label)}</p>}
         {section.loadingMore && <p role="status">正在載入更多…</p>}
-        {section.status === 'error' && (section.errorKind === 'expired' || section.errorKind === 'invalid') && (
+        {section.status === 'error' && (section.failedAction === 'refresh' || section.errorKind === 'expired' || section.errorKind === 'invalid') && (
           <Button
             variant="outline"
             size="sm"
@@ -231,19 +187,10 @@ function SectionProgress<T>({
   );
 }
 
-function fieldText(json: string, before = false): string {
-  try {
-    const value = JSON.parse(json);
-    const fields = value.fields;
-    return Object.entries(fields || {})
-      .map(([key, item]) => `${columnLabels[key] || key}：${String(item)}`)
-      .join('；') || (before ? '原成交單價紀錄' : '成交單價已確認');
-  } catch {
-    return '紀錄需核對';
-  }
-}
-
-export default function OrderOperationsPage() {
+export default function OrderOperationsPage({ onPendingCountChange }: {
+  onPendingCountChange?: (count: number | undefined) => void;
+}) {
+  const [activeTab, setActiveTab] = useState(0);
   const managementList = useOperationsSection('/api/orders/pending', managementIdentity);
   const checkoutList = useOperationsSection('/api/checkouts/pending', checkoutIdentity);
   const auditList = useOperationsSection('/api/orders/audit', auditIdentity);
@@ -261,6 +208,21 @@ export default function OrderOperationsPage() {
   const audit = auditList.page?.rows ?? [];
   const listsBusy = [managementList, checkoutList, auditList].some((list) => list.status === 'loading' || list.loadingMore);
   const busy = actionBusy || listsBusy;
+
+  const pendingCount = managementList.status === 'success' && checkoutList.status === 'success'
+    && managementList.page && checkoutList.page
+    ? managementList.page.total + checkoutList.page.total : undefined;
+  useEffect(() => {
+    if (managementList.status === 'error' || checkoutList.status === 'error' || pendingCount !== undefined) {
+      onPendingCountChange?.(pendingCount);
+    }
+  }, [managementList.status, checkoutList.status, pendingCount, onPendingCountChange]);
+
+  const tabs = [
+    { id: 'management', label: '管理', list: managementList },
+    { id: 'checkouts', label: '下單／通知', list: checkoutList },
+    { id: 'audit', label: '紀錄', list: auditList },
+  ];
 
   const load = useCallback(async () => {
     setActionError('');
@@ -308,17 +270,14 @@ export default function OrderOperationsPage() {
     }
   };
 
-  const when = (value: string) => value
-    ? new Date(value).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })
-    : '';
-
   const managementAge = managementList.page ? countPendingAge(management, clockNow) : null;
   const checkoutAge = checkoutList.page ? countPendingAge(checkouts, clockNow) : null;
   const smsBudgetSkipped = checkoutList.page
     ? checkouts.filter((item) => item.sms_state === 'budget_skipped').length
     : null;
   const smsUncertain = checkoutList.page
-    ? checkouts.filter((item) => item.sms_state === 'uncertain' || item.sms_state === 'attempting').length
+    ? checkouts.filter((item) => item.sms_state === 'uncertain' || item.sms_state === 'attempting'
+      || (item.phase === 'order_written' && ['skipped', 'not_attempted'].includes(item.sms_state))).length
     : null;
   const customerSyncPending = checkoutList.page
     ? checkouts.filter((item) => item.customer_pending).length
@@ -343,10 +302,10 @@ export default function OrderOperationsPage() {
     && customerSyncPending === 0 && stockConfirmationPending === 0 && missingPrimary === 0;
 
   return (
-    <section className="mx-auto max-w-7xl space-y-6 py-1 sm:py-2">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-xl font-semibold sm:text-2xl">待辦對帳與操作紀錄</h1>
-        <Button className="self-start sm:self-auto" onClick={() => void load()} disabled={busy}>
+    <section className="mx-auto max-w-7xl space-y-4 py-1 sm:py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-lg font-semibold sm:text-2xl">待辦對帳與操作紀錄</h1>
+        <Button className="h-11 self-start sm:self-auto" onClick={() => void load()} disabled={busy}>
           重新讀取
         </Button>
       </div>
@@ -356,35 +315,45 @@ export default function OrderOperationsPage() {
         aria-live="polite"
         role="status"
         data-testid="operations-alert-summary"
-        className="space-y-1.5 rounded-lg border border-border bg-card p-4 text-sm shadow-xs"
+        className="space-y-1.5 rounded-lg border border-border bg-card p-3 text-sm shadow-xs sm:p-4"
       >
         <h2 className="font-semibold">後台提醒</h2>
-        <p>超過 30 分鐘為操作提醒，不代表履約時限。</p>
-        <p>摘要只計算已成功載入的項目。</p>
-        {managementList.page ? (
-          <p>
-            管理操作逾時：{managementAge?.overdue ?? 0} 筆；時間待確認：{managementAge?.timeUnconfirmed ?? 0} 筆；
-            已載入 {managementList.page.rows.length} / {managementList.page.total} 筆。
-            {managementList.status === 'error' ? retainedSummaryNote(managementList) : ''}
-          </p>
-        ) : managementList.status === 'loading' ? (
-          <p>管理操作摘要載入中…</p>
-        ) : managementList.status === 'error' ? (
-          <p>{summaryFailureText(managementList, '管理操作摘要')}</p>
-        ) : null}
-        {checkoutList.page ? (
-          <p>
-            下單／通知逾時：{checkoutAge?.overdue ?? 0} 筆；時間待確認：{checkoutAge?.timeUnconfirmed ?? 0} 筆；
-            客戶同步待辦：{customerSyncPending ?? 0} 筆；庫存確認待辦：{stockConfirmationPending ?? 0} 筆；主表資料待核對：{missingPrimary ?? 0} 筆；
-            簡訊額度略過：{smsBudgetSkipped ?? 0} 筆；簡訊結果待核對：{smsUncertain ?? 0} 筆；
-            已載入 {checkoutList.page.rows.length} / {checkoutList.page.total} 筆。
-            {checkoutList.status === 'error' ? retainedSummaryNote(checkoutList) : ''}
-          </p>
-        ) : checkoutList.status === 'loading' ? (
-          <p>下單／通知摘要載入中…</p>
-        ) : checkoutList.status === 'error' ? (
-          <p>{summaryFailureText(checkoutList, '下單／通知摘要')}</p>
-        ) : null}
+        <p className="text-xs text-muted-foreground">只統計已載入的項目。超過 30 分鐘會提醒你核對，不影響出貨期限。</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <div className="space-y-1 rounded-md bg-muted/50 p-3">
+            {managementList.page ? (
+              <>
+                <p className="font-semibold">管理操作逾時：{managementAge?.overdue} 筆</p>
+                <p className="text-xs text-muted-foreground">時間待確認：{managementAge?.timeUnconfirmed} 筆 · 已讀 {managementList.page.rows.length} / {managementList.page.total} 筆</p>
+                {managementList.status === 'error' && <p>{retainedSummaryNote(managementList)}</p>}
+              </>
+            ) : managementList.status === 'loading' ? (
+              <p>管理操作摘要載入中…</p>
+            ) : managementList.status === 'error' ? (
+              <p>{summaryFailureText(managementList, '管理操作摘要')}</p>
+            ) : null}
+          </div>
+          <div className="space-y-1 rounded-md bg-muted/50 p-3">
+            {checkoutList.page ? (
+              <>
+                <p className="font-semibold">下單／通知逾時：{checkoutAge?.overdue} 筆</p>
+                <p className="text-xs text-muted-foreground">時間待確認：{checkoutAge?.timeUnconfirmed} 筆 · 已讀 {checkoutList.page.rows.length} / {checkoutList.page.total} 筆</p>
+                <div className="grid grid-cols-2 gap-1 text-xs">
+                  <span>客戶同步待辦：{customerSyncPending} 筆</span>
+                  <span>庫存確認待辦：{stockConfirmationPending} 筆</span>
+                  <span>主表資料待核對：{missingPrimary} 筆</span>
+                  <span>簡訊額度略過：{smsBudgetSkipped} 筆</span>
+                  <span>簡訊結果待核對：{smsUncertain} 筆</span>
+                </div>
+                {checkoutList.status === 'error' && <p>{retainedSummaryNote(checkoutList)}</p>}
+              </>
+            ) : checkoutList.status === 'loading' ? (
+              <p>下單／通知摘要載入中…</p>
+            ) : checkoutList.status === 'error' ? (
+              <p>{summaryFailureText(checkoutList, '下單／通知摘要')}</p>
+            ) : null}
+          </div>
+        </div>
         {(managementList.page?.hasMore || checkoutList.page?.hasMore || auditList.page?.hasMore) && (
           <p role="status">尚有未載入項目；提醒摘要目前不是全量。</p>
         )}
@@ -397,27 +366,42 @@ export default function OrderOperationsPage() {
       </section>
 
       {actionError && <p role="alert" className="text-destructive">操作失敗：{actionError}</p>}
-      <p>結果不明時不會自動補寫或重寄。請先核對 Sheet；備註仍可直接在 Sheet 修改。操作紀錄與稽核資料不會自動刪除，本頁僅顯示近 21 天操作紀錄，清單達安全讀取上限時會提示。</p>
+      <p className="text-sm text-muted-foreground">結果不明時請先核對訂單表，系統不會自動補寫或重寄。備註可直接在表內修改。</p>
+      <div role="tablist" aria-label="對帳清單" className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+        {tabs.map(({ id, label, list }, index) => (
+          <button
+            type="button"
+            key={id}
+            id={`tab-${id}`}
+            role="tab"
+            aria-controls={`panel-${id}`}
+            aria-selected={activeTab === index}
+            tabIndex={activeTab === index ? 0 : -1}
+            className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-md text-sm font-medium aria-selected:bg-card aria-selected:shadow-sm sm:flex-row sm:gap-2"
+            onClick={() => setActiveTab(index)}
+            onKeyDown={(event) => {
+              const next = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length,
+                Home: 0, End: tabs.length - 1 }[event.key];
+              if (next === undefined) return;
+              event.preventDefault();
+              setActiveTab(next);
+              document.getElementById(`tab-${tabs[next].id}`)?.focus();
+            }}
+          >
+            {label}
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {list.status === 'error' ? '讀取失敗' : list.status === 'loading' ? '讀取中' : `${list.page?.total} 筆`}
+            </span>
+          </button>
+        ))}
+      </div>
 
-      <section aria-labelledby="management-title" className="space-y-2">
+      <section role="tabpanel" tabIndex={0} hidden={activeTab !== 0} id="panel-management" aria-labelledby="tab-management" className="space-y-2">
         <h2 id="management-title" className="text-xl font-semibold">管理操作待確認</h2>
         {managementList.status === 'success' && management.length === 0 && managementList.page?.hasMore === false && (
           <p>目前沒有待確認的管理操作。</p>
         )}
-        {management.map((item) => (
-          <article key={item.id} className="my-2 space-y-2 rounded-lg border border-border bg-card p-4 text-sm shadow-xs">
-            <p className="font-medium text-foreground">{labels[item.kind] || item.kind}｜{when(item.created_at)}｜{item.actor}</p>
-            <p className="font-mono text-xs text-muted-foreground break-all">訂單識別：{item.order_id}</p>
-            <div className="flex flex-wrap gap-2 pt-1">
-              <Button className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/orders/reconcile', { operation_id: item.id, action: 'confirm' }, item.order_id, '核對已寫入並完成')}>
-                核對已寫入並完成
-              </Button>
-              <Button variant="outline" className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/orders/reconcile', { operation_id: item.id, action: 'abandon' }, item.order_id, '核對未寫入並撤回')}>
-                核對未寫入並撤回
-              </Button>
-            </div>
-          </article>
-        ))}
+        {management.map(item => <ManagementCard key={item.id} item={item} busy={busy} requestAction={requestAction} />)}
         <SectionProgress
           section={managementList}
           label="管理操作"
@@ -427,65 +411,12 @@ export default function OrderOperationsPage() {
         />
       </section>
 
-      <section aria-labelledby="checkouts-title" className="space-y-2">
+      <section role="tabpanel" tabIndex={0} hidden={activeTab !== 1} id="panel-checkouts" aria-labelledby="tab-checkouts" className="space-y-2">
         <h2 id="checkouts-title" className="text-xl font-semibold">下單／通知待辦</h2>
         {checkoutList.status === 'success' && checkouts.length === 0 && checkoutList.page?.hasMore === false && (
           <p>目前沒有下單或通知待辦。</p>
         )}
-        {checkouts.map((item) => (
-          <article key={item.order_id} className="my-2 space-y-2 rounded-lg border border-border bg-card p-4 text-sm shadow-xs">
-            <p className="font-medium text-foreground">{item.customer_name}｜電話末四碼 {item.phone_tail}｜{when(item.created_at)}</p>
-            <p className="font-mono text-xs text-muted-foreground break-all">訂單識別：{item.order_id}</p>
-            {!item.primary_present ? (
-              <p className="text-muted-foreground">主表無可確認的對應紀錄，可能曾由舊後台刪除；不會自動重建或回補。</p>
-            ) : (
-              <p className="text-muted-foreground">
-                {item.customer_pending ? '客戶同步待核對。' : ''}
-                {item.stock_pending ? '庫存確認待核對。' : ''}
-                {item.sms_state === 'budget_skipped'
-                  ? '簡訊因額度限制略過。'
-                  : item.sms_state === 'uncertain' || item.sms_state === 'attempting'
-                    ? '簡訊結果不明，請核對供應商紀錄；不提供盲目重寄，核對供應商紀錄或聯絡顧客後可結案。'
-                    : item.sms_state === 'skipped'
-                      ? '簡訊未送出（系統略過，例如手機格式或內容無法發送），聯絡顧客確認後可結案。'
-                      : ''}
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2 pt-1">
-              {!item.primary_present && item.phase === 'order_written' ? (
-                <Button variant="outline" className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/checkouts/reconcile', { order_id: item.order_id, action: 'close_missing_primary' }, item.order_id, '核對舊紀錄並結案')}>
-                  核對舊紀錄並結案
-                </Button>
-              ) : item.primary_present ? (
-                <>
-                  <Button className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/checkouts/reconcile', { order_id: item.order_id, action: 'confirm_existing' }, item.order_id, '確認既有寫入')}>
-                    確認既有寫入
-                  </Button>
-                  {item.customer_pending && (
-                    <Button variant="secondary" className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/checkouts/reconcile', { order_id: item.order_id, action: 'retry_customer' }, item.order_id, '核對客戶同步後重試')}>
-                      核對客戶同步後重試
-                    </Button>
-                  )}
-                  {item.stock_pending && (
-                    <Button variant="secondary" className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/checkouts/reconcile', { order_id: item.order_id, action: 'confirm_stock' }, item.order_id, '完成庫存確認')}>
-                      完成庫存確認
-                    </Button>
-                  )}
-                  {item.sms_state === 'budget_skipped' && (
-                    <Button variant="secondary" className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/checkouts/reconcile', { order_id: item.order_id, action: 'retry_budget_sms' }, item.order_id, '額度允許後送出簡訊')}>
-                      額度允許後送出簡訊
-                    </Button>
-                  )}
-                  {item.phase === 'order_written' && ['uncertain', 'attempting', 'not_attempted', 'skipped'].includes(item.sms_state) && (
-                    <Button variant="outline" className="h-10 sm:h-9" disabled={busy} onClick={() => requestAction('/api/checkouts/reconcile', { order_id: item.order_id, action: 'close_sms_unresolved' }, item.order_id, '已核對簡訊紀錄並結案')}>
-                      已核對簡訊紀錄並結案
-                    </Button>
-                  )}
-                </>
-              ) : null}
-            </div>
-          </article>
-        ))}
+        {checkouts.map(item => <CheckoutCard key={item.order_id} item={item} busy={busy} requestAction={requestAction} />)}
         <SectionProgress
           section={checkoutList}
           label="下單／通知"
@@ -495,19 +426,13 @@ export default function OrderOperationsPage() {
         />
       </section>
 
-      <section aria-labelledby="audit-title" className="space-y-2">
+      <section role="tabpanel" tabIndex={0} hidden={activeTab !== 2} id="panel-audit" aria-labelledby="tab-audit" className="space-y-2">
         <h2 id="audit-title" className="text-xl font-semibold">最近操作紀錄（近 21 天）</h2>
+        <p className="text-sm text-muted-foreground">只顯示近 21 天的紀錄。操作與稽核資料不會自動刪除。</p>
         {auditList.status === 'success' && audit.length === 0 && auditList.page?.hasMore === false && (
           <p>目前沒有操作紀錄。</p>
         )}
-        {audit.map((item) => (
-          <article key={item.id} className="my-2 space-y-1 rounded-lg border border-border bg-card p-4 text-sm shadow-xs">
-            <p className="font-medium text-foreground">{when(item.created_at)}｜{item.actor}｜{labels[item.kind] || item.kind}｜{item.phase === 'completed' ? '完成' : item.phase === 'rejected' ? '撤回' : '待核對'}</p>
-            <p className="text-muted-foreground">原值：{fieldText(item.before_fields, true)}</p>
-            <p className="text-foreground">新值：{fieldText(item.after_fields)}</p>
-            {item.resolution_reason && <p className="text-xs text-muted-foreground">原因：{item.resolution_reason}｜核對者：{item.resolved_by}</p>}
-          </article>
-        ))}
+        {audit.map(item => <AuditCard key={item.id} item={item} />)}
         <SectionProgress
           section={auditList}
           label="操作紀錄"

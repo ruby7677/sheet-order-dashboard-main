@@ -43,6 +43,7 @@ interface AdminPageShellProps {
   pageMode: PageMode;
   onPageModeChange: (mode: PageMode) => void;
   orderStats?: { total: number };
+  pendingCount?: number;
   customerStats?: { total: number };
   headerBadgeCount?: number;
   mobileHeaderActions?: React.ReactNode;
@@ -54,6 +55,7 @@ const AdminPageShell: React.FC<AdminPageShellProps> = ({
   pageMode,
   onPageModeChange,
   orderStats,
+  pendingCount,
   customerStats,
   headerBadgeCount,
   mobileHeaderActions,
@@ -61,6 +63,12 @@ const AdminPageShell: React.FC<AdminPageShellProps> = ({
   children,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const pendingBadge = pendingCount !== undefined && pendingCount > 0 && (
+    <span aria-label={'待辦筆數 ' + pendingCount}
+      className="absolute -top-1.5 left-3 min-w-4 rounded-full bg-red-700 px-1 text-center text-[10px] leading-4 text-white tabular-nums dark:bg-red-300 dark:text-red-950">
+      {pendingCount > 99 ? '99+' : pendingCount}
+    </span>
+  );
   const pageTitle = PAGE_TITLES[pageMode];
   const isMoreActive = SECONDARY_MODES.has(pageMode);
   const isTabletMoreActive = TABLET_MORE_MODES.has(pageMode);
@@ -80,6 +88,7 @@ const AdminPageShell: React.FC<AdminPageShellProps> = ({
         pageMode={pageMode}
         onPageModeChange={onPageModeChange}
         orderStats={orderStats}
+        pendingCount={pendingCount}
         customerStats={customerStats}
         mobileOpen={mobileMenuOpen}
         onMobileOpenChange={setMobileMenuOpen}
@@ -108,7 +117,10 @@ const AdminPageShell: React.FC<AdminPageShellProps> = ({
                     : 'text-muted-foreground hover:bg-accent hover:text-foreground'
                 )}
               >
-                <Icon className="h-5 w-5" />
+                <span className="relative">
+                  <Icon className="h-5 w-5" />
+                  {item.id === 'operations' && pendingBadge}
+                </span>
                 <span className="leading-none">{item.label}</span>
               </button>
             );
@@ -203,7 +215,10 @@ const AdminPageShell: React.FC<AdminPageShellProps> = ({
                       isActive && 'bg-primary/12'
                     )}
                   >
-                    <Icon className="h-5 w-5" />
+                    <span className="relative">
+                      <Icon className="h-5 w-5" />
+                      {item.id === 'operations' && pendingBadge}
+                    </span>
                   </span>
                   <span className="leading-none">{item.label}</span>
                 </button>
