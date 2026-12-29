@@ -13,6 +13,7 @@
     "test:catalog": "node tests/catalog.test.mjs && node tests/deleted-journal-backfill.test.mjs",
     "test:catalog-orders": "node --test tests/catalog-orders.test.mjs",
     "test:d1-admin": "node --test tests/d1-admin-api.test.mjs tests/d1-admin-edge.test.mjs",
+    "test:sheets-mirror": "node --test tests/sheets-mirror-and-cron.test.mjs tests/sheets-mirror-edge.test.mjs",
     "test:orders-schema": "node --test tests/orders-customers-schema.test.mjs",
     "test:legacy-import": "node --test tests/legacy-snapshot-importer.test.mjs",
     "test:backup-rollback": "node --test tests/backup-and-rollback-export.test.mjs",

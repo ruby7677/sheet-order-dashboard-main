@@ -9,6 +9,7 @@ import {CacheService} from './services/CacheService';
 import {adminPolicy} from './security/adminPolicy';
 import {readOrders,findDuplicateOrders,mutateOrder,deleteBatch,pendingOrders,auditOrders,reconcileOrder,renumberOrders} from './endpoints/orderManagement';
 import {d1ArchiveOrders,d1CreateReshipOrder,d1CustomerOrdersByPhoneOrNext,d1GetCustomerDetail,d1GetOrderDetail,d1ListCustomersOrNext,d1PricingOrder,d1UnarchiveOrder,d1UpdateCustomer,d1UpdateOrderDetails} from './endpoints/d1AdminRoutes';
+import {getSheetsMirrorStatus,runScheduledJobs,triggerSheetsMirrorSync} from './endpoints/sheetsMirrorRoutes';
 import { CatalogService, CatalogError, visibleProducts } from './services/CatalogService';
 import { OrderConflict } from './services/OrderContract';
 import { parseOperationsPageQuery, safeOperationsPaginationError } from './services/OperationsPagination';
@@ -254,4 +255,9 @@ openapi.get('/api/get_customers_from_sheet.php', GetCustomersFromSheet);
 openapi.get('/api/get_customer_orders.php', GetCustomerOrders);
 app.get('/api/customers/:id',d1GetCustomerDetail);
 app.put('/api/customers/:id',d1UpdateCustomer);
-export default app;
+app.get('/api/sheets-mirror/status',getSheetsMirrorStatus);
+app.post('/api/sheets-mirror/sync',triggerSheetsMirrorSync);
+const scheduled: ExportedHandlerScheduledHandler<Env> = (event, env, ctx) => {
+  ctx.waitUntil(runScheduledJobs(event, env));
+};
+export default Object.assign(app, { scheduled });

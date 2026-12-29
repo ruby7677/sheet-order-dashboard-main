@@ -107,7 +107,7 @@ export class GoogleSheetsService {
 			body: new URLSearchParams({
 				grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
 				assertion: jwt
-			})
+			}), signal: AbortSignal.timeout(10000)
 		});
 
 		if (!response.ok) {
