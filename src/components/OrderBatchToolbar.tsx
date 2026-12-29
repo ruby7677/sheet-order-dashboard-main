@@ -15,7 +15,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { MoreHorizontal, Printer, Trash2, X } from 'lucide-react';
+import { Archive, MoreHorizontal, Printer, Trash2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 type OrderStatusOption = '訂單確認中' | '已抄單' | '已出貨' | '取消訂單';
@@ -29,6 +29,9 @@ interface OrderBatchToolbarProps {
   onUpdateStatus: (status: OrderStatusOption) => Promise<boolean>;
   onUpdatePayment: (status: string) => Promise<boolean>;
   onBatchDelete: () => void;
+  onBatchArchive?: () => void;
+  isD1Mode?: boolean;
+  isArchivedView?: boolean;
   onPrintSelected?: () => void;
   onClearSelection?: () => void;
   /** 手機端呈現單列 68px 固定底欄（改狀態／改款項改由 Bottom Sheet 選擇，避免遮蓋卡片與分頁） */
@@ -42,6 +45,9 @@ const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
   onUpdateStatus,
   onUpdatePayment,
   onBatchDelete,
+  onBatchArchive,
+  isD1Mode = false,
+  isArchivedView = false,
   onPrintSelected,
   onClearSelection,
   isMobile = false,
@@ -88,7 +94,7 @@ const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
                 type="button"
                 size="sm"
                 className="h-11 px-3 text-sm"
-                disabled={batchLoading}
+                disabled={batchLoading || isArchivedView}
                 onClick={() => setMobileSheet('status')}
               >
                 改狀態
@@ -98,7 +104,7 @@ const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
                 variant="secondary"
                 size="sm"
                 className="h-11 border border-border px-3 text-sm"
-                disabled={batchLoading}
+                disabled={batchLoading || isArchivedView}
                 onClick={() => setMobileSheet('payment')}
               >
                 改款項
@@ -129,13 +135,25 @@ const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
                       <DropdownMenuSeparator />
                     </>
                   )}
-                  <DropdownMenuItem
-                    className="min-h-11 cursor-pointer gap-2 text-destructive focus:text-destructive"
-                    onClick={onBatchDelete}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                    <span>批次刪除（{selectedCount}）</span>
-                  </DropdownMenuItem>
+                  {isD1Mode ? (
+                    !isArchivedView && onBatchArchive && (
+                      <DropdownMenuItem
+                        className="min-h-11 cursor-pointer gap-2"
+                        onClick={onBatchArchive}
+                      >
+                        <Archive className="h-4 w-4" />
+                        <span>批次封存（{selectedCount}）</span>
+                      </DropdownMenuItem>
+                    )
+                  ) : (
+                    <DropdownMenuItem
+                      className="min-h-11 cursor-pointer gap-2 text-destructive focus:text-destructive"
+                      onClick={onBatchDelete}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      <span>批次刪除（{selectedCount}）</span>
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -238,13 +256,16 @@ const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isArchivedView && (
+            <span className="text-xs text-muted-foreground">已封存訂單須先解除封存後才可修改狀態或款項</span>
+          )}
           <div className="flex items-center gap-1.5">
             <select
               aria-label="批次訂單狀態"
               className={selectClass}
               value={batchOrderStatus}
               onChange={(e) => setBatchOrderStatus(e.target.value)}
-              disabled={batchLoading}
+              disabled={batchLoading || isArchivedView}
             >
               <option value="">選擇訂單狀態</option>
               {ORDER_STATUS_OPTIONS.map((option) => (
@@ -259,7 +280,7 @@ const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
                 const ok = await onUpdateStatus(batchOrderStatus as OrderStatusOption);
                 if (ok) setBatchOrderStatus('');
               })}
-              disabled={!batchOrderStatus || batchLoading}
+              disabled={!batchOrderStatus || batchLoading || isArchivedView}
               className="h-9 shrink-0 px-3"
             >
               更新狀態
@@ -272,7 +293,7 @@ const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
               className={selectClass}
               value={batchPaymentStatus}
               onChange={(e) => setBatchPaymentStatus(e.target.value)}
-              disabled={batchLoading}
+              disabled={batchLoading || isArchivedView}
             >
               <option value="">選擇款項狀態</option>
               {PAYMENT_STATUS_OPTIONS.map((option) => (
@@ -288,7 +309,7 @@ const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
                 const ok = await onUpdatePayment(batchPaymentStatus);
                 if (ok) setBatchPaymentStatus('');
               })}
-              disabled={!batchPaymentStatus || batchLoading}
+              disabled={!batchPaymentStatus || batchLoading || isArchivedView}
               className="h-9 shrink-0 border border-border px-3 font-medium"
             >
               更新款項
@@ -309,16 +330,31 @@ const OrderBatchToolbar: React.FC<OrderBatchToolbarProps> = ({
               </Button>
             )}
 
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={onBatchDelete}
-              disabled={selectedCount === 0 || batchLoading}
-              className="h-9 px-3 font-medium"
-            >
-              <Trash2 className="mr-1.5 h-4 w-4" />
-              批次刪除 ({selectedCount})
-            </Button>
+            {isD1Mode ? (
+              !isArchivedView && onBatchArchive && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={onBatchArchive}
+                  disabled={selectedCount === 0 || batchLoading}
+                  className="h-9 border border-border px-3 font-medium"
+                >
+                  <Archive className="mr-1.5 h-4 w-4" />
+                  批次封存 ({selectedCount})
+                </Button>
+              )
+            ) : (
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={onBatchDelete}
+                disabled={selectedCount === 0 || batchLoading}
+                className="h-9 px-3 font-medium"
+              >
+                <Trash2 className="mr-1.5 h-4 w-4" />
+                批次刪除 ({selectedCount})
+              </Button>
+            )}
           </div>
         </div>
       </div>

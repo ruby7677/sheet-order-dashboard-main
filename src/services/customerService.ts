@@ -1,4 +1,4 @@
-import { CustomerWithStats, CustomerFilterCriteria, CustomerStats } from '@/types/customer';
+import { CustomerWithStats, CustomerFilterCriteria, CustomerStats, type D1CustomerStats } from '@/types/customer';
 import { adminFetch } from './adminApi';
 import { canonicalizePhone } from './orderService';
 
@@ -7,29 +7,133 @@ const getApiEndpoint = (endpoint: string): string => {
   return endpoint;
 };
 
-// 客戶資料快取
+export interface CustomersMeta {
+  isD1: boolean;
+  tab: 'linked' | 'invalid_phone';
+  linkedCustomerCount: number;
+  invalidPhoneCount: number;
+  purchaseCountBuckets?: { '1': number; '2-5': number; '5+': number };
+  exactRevenueSince: string | null;
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
+const DEFAULT_META: CustomersMeta = {
+  isD1: false,
+  tab: 'linked',
+  linkedCustomerCount: 0,
+  invalidPhoneCount: 0,
+  exactRevenueSince: null,
+  hasMore: false,
+  nextCursor: null,
+};
+
+// 客戶資料快取（meta 與 data 綁定，避免跨分頁游標污染）
 let customerCache: {
   timestamp: number;
   data: CustomerWithStats[];
-  filters?: CustomerFilterCriteria;
+  meta: CustomersMeta;
 } | null = null;
 let customerCacheGeneration = 0;
-let inFlightCustomerSnapshot: { generation: number; promise: Promise<CustomerWithStats[]> } | null = null;
+let inFlightCustomerSnapshot: { generation: number; promise: Promise<{ data: CustomerWithStats[]; meta: CustomersMeta }> } | null = null;
+let lastCustomersMeta: CustomersMeta = { ...DEFAULT_META };
+
+export const getLastCustomersMeta = (): CustomersMeta => ({ ...lastCustomersMeta });
+
+export interface CustomersPageLoadResult extends CustomersMeta {
+  customers: CustomerWithStats[];
+}
 
 // 快取有效期（毫秒）
 const CACHE_DURATION = 15 * 1000; // 15秒
 
 interface RawCustomer {
   id?: string | number;
+  revision?: number;
   name?: string;
+  latest_name?: string;
   phone?: string;
+  display_phone?: string;
   normalized_phone?: string | null;
   deliveryMethod?: string;
+  delivery_method?: string;
   address?: string;
+  delivery_address?: string;
   contactMethod?: string;
+  contact_method?: string;
   socialId?: string;
+  social_account?: string;
+  line_user_id?: string | null;
+  tags?: string[];
+  internal_note?: string;
+  stats?: D1CustomerStats;
   orderTime?: string;
+  created_at?: string;
   items?: string;
+  items_summary?: string;
+  order_number?: string;
+  status?: string;
+  total_cents?: number | null;
+  customer_name?: string;
+  customer_phone?: string;
+}
+
+function mapD1CustomerRows(rows: RawCustomer[], tab: 'linked' | 'invalid_phone'): CustomerWithStats[] {
+  if (tab === 'invalid_phone') {
+    return rows.map((row, index) => {
+      const address = String(row.delivery_address ?? row.address ?? '').trim();
+      const items = String(row.items_summary ?? row.items ?? '');
+      const products = productsFromRow(items);
+      return {
+        id: String(row.id ?? `invalid-${index}`),
+        isD1: true,
+        name: String(row.customer_name ?? row.name ?? '').trim(),
+        phone: String(row.customer_phone ?? row.phone ?? '').trim(),
+        normalizedPhone: null,
+        deliveryMethod: String(row.delivery_method ?? row.deliveryMethod ?? ''),
+        address,
+        contactMethod: String(row.contact_method ?? row.contactMethod ?? ''),
+        socialId: String(row.social_account ?? row.socialId ?? ''),
+        orderTime: String(row.created_at ?? row.orderTime ?? ''),
+        items,
+        purchaseCount: 1,
+        purchasedItems: products,
+        region: extractRegion(address),
+        invalidOrderNumber: String(row.order_number ?? ''),
+        invalidOrderStatus: String(row.status ?? ''),
+        invalidOrderTotal: typeof row.total_cents === 'number' ? row.total_cents / 100 : null,
+      };
+    });
+  }
+
+  return rows.map((row, index) => {
+    const stats = row.stats;
+    const verified = Number(stats?.verified_order_count ?? 0);
+    const legacy = Number(stats?.legacy_order_count ?? 0);
+    const legacyUnknown = Number(stats?.legacy_unknown_count ?? 0);
+    const address = String(row.address ?? '').trim();
+    return {
+      id: String(row.id ?? `d1-${index}`),
+      isD1: true,
+      revision: typeof row.revision === 'number' ? row.revision : undefined,
+      name: String(row.latest_name ?? row.name ?? '').trim(),
+      phone: String(row.display_phone ?? row.phone ?? '').trim(),
+      normalizedPhone: typeof row.normalized_phone === 'string' ? row.normalized_phone : null,
+      deliveryMethod: String(row.deliveryMethod ?? ''),
+      address,
+      contactMethod: String(row.contact_method ?? row.contactMethod ?? ''),
+      socialId: String(row.social_account ?? row.socialId ?? ''),
+      line_user_id: row.line_user_id ?? null,
+      tags: Array.isArray(row.tags) ? row.tags : [],
+      internal_note: typeof row.internal_note === 'string' ? row.internal_note : '',
+      orderTime: String(stats?.last_order_at ?? row.created_at ?? ''),
+      items: '',
+      purchaseCount: verified + legacy + legacyUnknown,
+      purchasedItems: [],
+      region: extractRegion(address),
+      d1Stats: stats,
+    };
+  });
 }
 
 function phoneForRow(row: RawCustomer): string | null {
@@ -85,13 +189,80 @@ function isLaterRecord(candidate: string, current: string): boolean {
   return !Number.isFinite(currentTime) || candidateTime > currentTime;
 }
 
-/** Reads customer rows from Sheets; a failed API read is never disguised as a derived list. */
+function extractD1Meta(result: Record<string, unknown>, tab: 'linked' | 'invalid_phone'): CustomersMeta {
+  const pag = (result.pagination ?? {}) as { has_more?: boolean; next_cursor?: string | null };
+  const hasMore = Boolean(pag.has_more && pag.next_cursor);
+  const buckets = result.purchase_count_buckets as { '1': number; '2-5': number; '5+': number } | undefined;
+  return {
+    isD1: true,
+    tab,
+    linkedCustomerCount: Number(result.linked_customer_count ?? (Array.isArray(result.data) ? result.data.length : 0)),
+    invalidPhoneCount: Number(result.invalid_phone_count ?? 0),
+    ...(buckets ? { purchaseCountBuckets: buckets } : {}),
+    exactRevenueSince: typeof result.exact_revenue_since === 'string' ? result.exact_revenue_since : null,
+    hasMore,
+    nextCursor: hasMore ? String(pag.next_cursor) : null,
+  };
+}
+
+/** Reads customer rows from D1 (with tab/search/keyset pagination) or legacy Sheets. */
+export async function fetchCustomersPage(
+  filters?: CustomerFilterCriteria,
+  cursor?: string | null,
+): Promise<CustomersPageLoadResult> {
+  const endpoint = getApiEndpoint('/api/get_customers_from_sheet.php');
+  const params = new URLSearchParams();
+  if (filters?.tab) params.set('tab', filters.tab);
+  if (filters?.search?.trim()) params.set('search', filters.search.trim());
+  if (filters?.tag?.trim()) params.set('tag', filters.tag.trim());
+  if (cursor) params.set('cursor', cursor);
+  params.set('page_size', '50');
+  params.set('nonce', String(Date.now()));
+
+  const response = await adminFetch(`${endpoint}?${params.toString()}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+  });
+  if (!response.ok) throw new Error('客戶資料目前無法讀取，請重新載入或稍後再試。');
+  const result = await response.json();
+  if (!result?.success || !Array.isArray(result.data)) {
+    throw new Error('客戶資料回應格式錯誤，請重新載入或稍後再試。');
+  }
+
+  if ((result.tab === 'linked' || result.tab === 'invalid_phone') && result.pagination) {
+    const tab = result.tab as 'linked' | 'invalid_phone';
+    const customers = mapD1CustomerRows(result.data as RawCustomer[], tab);
+    const meta = extractD1Meta(result, tab);
+    lastCustomersMeta = meta;
+    return { customers, ...meta };
+  }
+
+  const customers = await fetchCustomers(filters, { forceRefresh: true });
+  return { customers, ...DEFAULT_META };
+}
+
+/** Reads customer rows from D1 or Sheets; a failed API read is never disguised as a derived list. */
 export const fetchCustomers = async (
   filters?: CustomerFilterCriteria,
   options?: { forceRefresh?: boolean },
 ): Promise<CustomerWithStats[]> => {
+  const isD1SearchOrSlice = Boolean(
+    filters?.tab === 'invalid_phone'
+    || filters?.tag?.trim()
+    || (filters?.search?.trim() && (lastCustomersMeta.isD1 || customerCache?.meta.isD1)),
+  );
+  if (isD1SearchOrSlice) {
+    const page = await fetchCustomersPage(filters);
+    return page.customers;
+  }
+
   const now = Date.now();
   if (!options?.forceRefresh && customerCache && now - customerCache.timestamp < CACHE_DURATION) {
+    lastCustomersMeta = { ...customerCache.meta };
+    if (customerCache.meta.isD1 && filters?.search?.trim()) {
+      const page = await fetchCustomersPage(filters);
+      return page.customers;
+    }
     return filters ? filterCustomersInMemory(customerCache.data, filters) : customerCache.data;
   }
   if (options?.forceRefresh) {
@@ -100,12 +271,12 @@ export const fetchCustomers = async (
     inFlightCustomerSnapshot = null;
   }
 
-  let snapshotPromise: Promise<CustomerWithStats[]>;
+  let snapshotPromise: Promise<{ data: CustomerWithStats[]; meta: CustomersMeta }>;
   if (!options?.forceRefresh && inFlightCustomerSnapshot && inFlightCustomerSnapshot.generation === customerCacheGeneration) {
     snapshotPromise = inFlightCustomerSnapshot.promise;
   } else {
     const requestGeneration = customerCacheGeneration;
-    const nextPromise = (async (): Promise<CustomerWithStats[]> => {
+    const nextPromise = (async (): Promise<{ data: CustomerWithStats[]; meta: CustomersMeta }> => {
       const endpoint = getApiEndpoint('/api/get_customers_from_sheet.php');
       const response = await adminFetch(`${endpoint}?nonce=${Date.now()}`, {
         method: 'GET',
@@ -117,6 +288,20 @@ export const fetchCustomers = async (
       if (!result?.success || !Array.isArray(result.data)) {
         throw new Error('客戶資料回應格式錯誤，請重新載入或稍後再試。');
       }
+
+      if ((result.tab === 'linked' || result.tab === 'invalid_phone') && result.pagination) {
+        const tab = result.tab as 'linked' | 'invalid_phone';
+        const customers = mapD1CustomerRows(result.data as RawCustomer[], tab);
+        const meta = extractD1Meta(result, tab);
+        lastCustomersMeta = meta;
+        if (requestGeneration === customerCacheGeneration) {
+          customerCache = { timestamp: Date.now(), data: customers, meta };
+        }
+        return { data: customers, meta };
+      }
+
+      const sheetsMeta: CustomersMeta = { ...DEFAULT_META };
+      lastCustomersMeta = sheetsMeta;
 
       const groups = new Map<string, CustomerWithStats>();
       const purchasedItemSets = new Map<string, Set<string>>();
@@ -197,9 +382,9 @@ export const fetchCustomers = async (
       });
       customers.sort(newestFirst);
       if (requestGeneration === customerCacheGeneration) {
-        customerCache = { timestamp: Date.now(), data: customers };
+        customerCache = { timestamp: Date.now(), data: customers, meta: sheetsMeta };
       }
-      return customers;
+      return { data: customers, meta: sheetsMeta };
     })().finally(() => {
       if (inFlightCustomerSnapshot?.promise === nextPromise) {
         inFlightCustomerSnapshot = null;
@@ -209,8 +394,13 @@ export const fetchCustomers = async (
     snapshotPromise = nextPromise;
   }
 
-  const customers = await snapshotPromise;
-  return filters ? filterCustomersInMemory(customers, filters) : customers;
+  const snapshot = await snapshotPromise;
+  lastCustomersMeta = { ...snapshot.meta };
+  if (snapshot.meta.isD1 && filters?.search?.trim()) {
+    const page = await fetchCustomersPage(filters);
+    return page.customers;
+  }
+  return filters ? filterCustomersInMemory(snapshot.data, filters) : snapshot.data;
 };
 
 // 從地址中提取地區資訊
@@ -228,85 +418,41 @@ const extractRegion = (address: string): string => {
   return '未知地區';
 };
 
-// 在記憶體中過濾客戶資料
 const filterCustomersInMemory = (customers: CustomerWithStats[], filters: CustomerFilterCriteria): CustomerWithStats[] => {
-  let filteredCustomers = [...customers];
-
-  // 地區篩選
+  let out = [...customers];
   if (filters.region && filters.region !== '所有地區') {
-    filteredCustomers = filteredCustomers.filter(customer =>
-      customer.region === filters.region || customer.address.includes(filters.region!)
-    );
+    out = out.filter((c) => c.region === filters.region || c.address.includes(filters.region!));
   }
-
-  // 購買次數篩選
-  if (filters.purchaseCount) {
-    switch (filters.purchaseCount) {
-      case '1':
-        filteredCustomers = filteredCustomers.filter(customer => customer.purchaseCount === 1);
-        break;
-      case '2-5':
-        filteredCustomers = filteredCustomers.filter(customer => customer.purchaseCount >= 2 && customer.purchaseCount <= 5);
-        break;
-      case '5+':
-        filteredCustomers = filteredCustomers.filter(customer => customer.purchaseCount > 5);
-        break;
-    }
-  }
-
-  // 購買商品篩選
+  if (filters.purchaseCount === '1') out = out.filter((c) => c.purchaseCount === 1);
+  else if (filters.purchaseCount === '2-5') out = out.filter((c) => c.purchaseCount >= 2 && c.purchaseCount <= 5);
+  else if (filters.purchaseCount === '5+') out = out.filter((c) => c.purchaseCount > 5);
   if (filters.purchasedItem && filters.purchasedItem !== '所有商品') {
-    filteredCustomers = filteredCustomers.filter(customer =>
-      customer.purchasedItems.some(item => item.includes(filters.purchasedItem!))
-    );
+    out = out.filter((c) => c.purchasedItems.some((item) => item.includes(filters.purchasedItem!)));
   }
-
-  // 搜尋篩選
   if (filters.search) {
     const rawSearch = filters.search.trim();
     const searchLower = rawSearch.toLowerCase();
     const phoneSearch = canonicalizePhone(rawSearch);
-    filteredCustomers = filteredCustomers.filter(customer =>
-      customer.name.toLowerCase().includes(searchLower) ||
-      customer.phone.toLowerCase().includes(searchLower) ||
-      (phoneSearch !== null && customer.normalizedPhone === phoneSearch) ||
-      customer.address.toLowerCase().includes(searchLower)
+    out = out.filter((c) =>
+      c.name.toLowerCase().includes(searchLower)
+      || c.phone.toLowerCase().includes(searchLower)
+      || (phoneSearch !== null && c.normalizedPhone === phoneSearch)
+      || c.address.toLowerCase().includes(searchLower),
     );
   }
-
-  return filteredCustomers;
+  return out;
 };
 
-// 獲取客戶統計資訊
 export const getCustomerStats = (customers: CustomerWithStats[]): CustomerStats => {
-  const regions: { [key: string]: number } = {};
-  const purchaseCounts: { [key: string]: number } = {
-    '1': 0,
-    '2-5': 0,
-    '5+': 0
-  };
-
-  customers.forEach(customer => {
-    // 統計地區
-    if (customer.region) {
-      regions[customer.region] = (regions[customer.region] || 0) + 1;
-    }
-
-    // 統計購買次數
-    if (customer.purchaseCount === 1) {
-      purchaseCounts['1']++;
-    } else if (customer.purchaseCount >= 2 && customer.purchaseCount <= 5) {
-      purchaseCounts['2-5']++;
-    } else if (customer.purchaseCount > 5) {
-      purchaseCounts['5+']++;
-    }
-  });
-
-  return {
-    total: customers.length,
-    regions,
-    purchaseCounts
-  };
+  const regions: Record<string, number> = {};
+  const purchaseCounts: Record<string, number> = { '1': 0, '2-5': 0, '5+': 0 };
+  for (const c of customers) {
+    if (c.region) regions[c.region] = (regions[c.region] || 0) + 1;
+    if (c.purchaseCount === 1) purchaseCounts['1']++;
+    else if (c.purchaseCount >= 2 && c.purchaseCount <= 5) purchaseCounts['2-5']++;
+    else if (c.purchaseCount > 5) purchaseCounts['5+']++;
+  }
+  return { total: customers.length, regions, purchaseCounts };
 };
 
 // 清除客戶資料快取

@@ -1,7 +1,7 @@
 import { escapeHtml } from '@/utils/htmlUtils';
 
 import { Order } from '@/types/order';
-import { exportToCsv } from '@/services/orderService';
+import { exportToCsv, getExternalOrderNote } from '@/services/orderService';
 
 export const downloadCsv = (orders: Order[], filename: string = 'orders.csv'): void => {
   const csvContent = exportToCsv(orders);
@@ -195,11 +195,12 @@ export const createBlackCatXlsxBuffer = async (orders: Order[]) => {
         else if (order.deliveryTime.includes('下')) wishTime = '2';
       }
       
+      const isZeroOrReship = order.order_type === 'reship' || !(Number(order.total) > 0);
       const rowData = [
         genOrderNumber,
         2, // 溫層（固定）
         0, // 規格（固定）
-        order.paymentStatus === '已收費' ? 0 : (order.paymentMethod === '貨到付款' ? order.total : 0),
+        (order.paymentStatus === '已收費' || isZeroOrReship) ? 0 : (order.paymentMethod === '貨到付款' ? order.total : 0),
         removeSpecialChars(order.customer.name || ''),
         formatPhone(order.customer.phone || ''),
         order.deliveryAddress || '',
@@ -212,7 +213,7 @@ export const createBlackCatXlsxBuffer = async (orders: Order[]) => {
         '0015', // 品類代碼（固定）
         '蘿蔔糕', // 品名（固定）
         'Y', // 易碎物品（固定）
-        order.notes || ''
+        getExternalOrderNote(order)
       ];
       
       const dataRow = worksheet.addRow(rowData);
@@ -420,7 +421,7 @@ export const printOrders = (orders: Order[], preparedWindow?: Window): boolean =
                 <div class="order-block">
                   <div class="order-header">
                     <div class="order-title">訂單詳情 #${escapeHtml(order.orderNumber)}</div>
-                    <div>訂單建立時間: ${escapeHtml(order.createdAt)}</div>
+                    <div>訂單建立時間: ${escapeHtml(order.createdAt || '不明')}</div>
                   </div>
                   <div class="order-info">
                     <div class="order-details">
@@ -467,7 +468,7 @@ export const printOrders = (orders: Order[], preparedWindow?: Window): boolean =
                         <div>訂單金額: $${escapeHtml(order.total)}</div>
                       </div>
                       <div>
-                        ${order.notes ? `<strong>備註</strong><div>${escapeHtml(order.notes)}</div>` : ''}
+                        ${getExternalOrderNote(order) ? `<strong>備註</strong><div>${escapeHtml(getExternalOrderNote(order))}</div>` : ''}
                       </div>
                     </div>
                     <div><strong>訂單狀態:</strong> ${escapeHtml(order.status)}</div>

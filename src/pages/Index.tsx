@@ -13,7 +13,7 @@ import CustomerControls from '@/components/CustomerControls';
 import OrderFilters, { OrderFiltersRef } from '@/components/OrderFilters';
 import OrderList from '@/components/OrderList';
 import CustomerList from '@/components/CustomerList';
-import OrderDetail from '@/components/OrderDetail';
+import OrderDetail, { type OrderCentsUpdate } from '@/components/OrderDetail';
 import CustomerDetail from '@/components/CustomerDetail';
 import CompactControlPanel from '@/components/CompactControlPanel';
 import AdminPageShell from '@/components/AdminPageShell';
@@ -25,36 +25,21 @@ import {
 import { countActiveOrderFilters } from '@/utils/orderFilterUtils';
 import { type PageMode } from '@/components/ModernSidebar';
 import DuplicateOrdersDialog from '@/components/DuplicateOrdersDialog';
+import SheetsMirrorBadge from '@/components/SheetsMirrorBadge';
 import { Order, PaymentStatus, OrderItem } from '@/types/order';
 import { CustomerWithStats, CustomerFilterCriteria } from '../types/customer';
 import { FilterCriteria } from '../types/filters';
 import { fetchOrders, detectDuplicateOrders, DuplicateGroup } from '@/services/orderService';
-import { clearCustomerCache, fetchCustomers, getCustomerStats } from '@/services/customerService';
+import { clearCustomerCache, fetchCustomers, getCustomerStats, getLastCustomersMeta } from '@/services/customerService';
 import { usePendingCount } from '@/hooks/usePendingCount';
 import { useOrderExports } from '@/hooks/useOrderExports';
 import { Download, Printer, AlertTriangle } from 'lucide-react';
 import { DuplicateOrderBanner } from '@/components/DuplicateOrderBanner';
 import { useToast } from '@/hooks/use-toast';
 
-const PAGE_MODES: readonly PageMode[] = [
-  'orders',
-  'customers',
-  'products',
-  'delivery-settings',
-  'operations',
-  'manual',
-  'stores',
-];
-const parsePageMode = (value: string | null): PageMode | null =>
-  PAGE_MODES.find((mode) => mode === value) ?? null;
-
-const INITIAL_ORDER_FILTERS: FilterCriteria = {
-  status: '',
-  deliveryMethod: '',
-  paymentStatus: '',
-  dateRange: { startDate: undefined, endDate: undefined },
-  search: '',
-};
+const PAGE_MODES: readonly PageMode[] = ['orders', 'customers', 'products', 'delivery-settings', 'operations', 'manual', 'stores'];
+const parsePageMode = (value: string | null): PageMode | null => PAGE_MODES.find((mode) => mode === value) ?? null;
+const INITIAL_ORDER_FILTERS: FilterCriteria = { status: '', deliveryMethod: '', paymentStatus: '', dateRange: { startDate: undefined, endDate: undefined }, search: '' };
 
 const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' }) => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -96,12 +81,15 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
         newPaymentStatus?: PaymentStatus,
         newItems?: OrderItem[],
         newTotal?: number,
-        newRevision?: string
+        newRevision?: string | number,
+        cents?: OrderCentsUpdate
       ) => void)
     | null
   >(null);
   const [orderTotal, setOrderTotal] = useState(0);
   const [filteredOrderCount, setFilteredOrderCount] = useState(0);
+  const [ordersD1Meta, setOrdersD1Meta] = useState({ isD1: false, missingDueDateCount: 0 });
+  const [customersD1Meta, setCustomersD1Meta] = useState({ isD1: false, invalidPhoneCount: 0, linkedCustomerCount: 0 });
   const [customerStats, setCustomerStats] = useState({ total: 0, filteredTotal: 0 });
   const [dashboardRefreshTrigger, setDashboardRefreshTrigger] = useState(0);
   const { pendingCount, setPendingCount } = usePendingCount(pageMode === 'operations', dashboardRefreshTrigger);
@@ -186,8 +174,9 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
   const updateCustomerStats = async () => {
     try {
       const allCustomers = await fetchCustomers();
-      const nextStats = getCustomerStats(allCustomers);
-      setCustomerStats(prev => ({ ...prev, total: nextStats.total }));
+      const meta = getLastCustomersMeta();
+      const total = meta.isD1 ? meta.linkedCustomerCount : getCustomerStats(allCustomers).total;
+      setCustomerStats(prev => ({ ...prev, total }));
     } catch (error) {
       console.error('Failed to update customer stats:', error);
     }
@@ -218,7 +207,8 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
       newPaymentStatus?: PaymentStatus,
       newItems?: OrderItem[],
       newTotal?: number,
-      newRevision?: string
+      newRevision?: string | number,
+      cents?: OrderCentsUpdate
     ) => void
   ) => {
     setSelectedOrder({ ...order });
@@ -311,6 +301,8 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
                   filters={filters}
                   onUpdateFilters={handleFilterChange}
                   onResetAll={handleResetOrderFilters}
+                  isD1Mode={ordersD1Meta.isD1}
+                  missingDueDateCount={ordersD1Meta.missingDueDateCount}
                 />
               }
               activeFilterChips={
@@ -332,6 +324,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
               }
               actionButtons={
                 <>
+                  <SheetsMirrorBadge refreshTrigger={dashboardRefreshTrigger} />
                   <Button
                     variant="outline"
                     size="sm"
@@ -381,6 +374,7 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
               selected={selected}
               onSelectedChange={setSelected}
               onFilteredCountChange={setFilteredOrderCount}
+              onD1MetaChange={setOrdersD1Meta}
             />
 
             <OrderDetail
@@ -393,15 +387,17 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
                 newPaymentStatus,
                 newItems?: OrderItem[],
                 newTotal?: number,
-                newRevision?: string
+                newRevision?: string | number,
+                cents?: OrderCentsUpdate
               ) => {
                 if (orderListRef) {
-                  orderListRef(orderId, newStatus, newPaymentStatus, newItems, newTotal, newRevision);
+                  orderListRef(orderId, newStatus, newPaymentStatus, newItems, newTotal, newRevision, cents);
                 }
                 setSelectedOrder((previous) =>
                   previous && previous.id === orderId
                     ? {
                         ...previous,
+                        ...(cents || {}),
                         revision: newRevision || previous.revision,
                         status: newStatus || previous.status,
                         paymentStatus: newPaymentStatus ?? previous.paymentStatus,
@@ -429,6 +425,8 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
               total={customerStats.filteredTotal}
               refreshTrigger={customerDashboardRefreshTrigger}
               resetKey={resetKey}
+              isD1Mode={customersD1Meta.isD1}
+              invalidPhoneCount={customersD1Meta.invalidPhoneCount}
               onRefresh={handleCustomersChange}
               onChange={handleCustomerFilterChange}
               onReset={handleResetCustomerFilters}
@@ -441,12 +439,17 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
               refreshTrigger={customerDashboardRefreshTrigger}
               onCustomersChange={handleCustomersChange}
               onTotalCountChange={handleCustomerTotalCountChange}
+              onD1MetaChange={(meta) => {
+                setCustomersD1Meta(meta);
+                if (meta.isD1) setCustomerStats((prev) => ({ ...prev, total: meta.linkedCustomerCount }));
+              }}
             />
 
             <CustomerDetail
               customer={selectedCustomer}
               open={!!selectedCustomer}
               onCreateOrder={startCustomerOrder}
+              onCustomerUpdated={handleCustomersChange}
               onClose={() => setSelectedCustomer(null)}
             />
           </>

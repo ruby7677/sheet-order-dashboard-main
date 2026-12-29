@@ -74,16 +74,211 @@ interface OrderCache {
 let orderCache: OrderCache | null = null;
 let orderCacheGeneration = 0;
 let inFlightOrderSnapshot: { generation: number; promise: Promise<Order[]> } | null = null;
+let lastOrdersMeta: {
+  isD1: boolean;
+  missingDueDateCount: number;
+  hasMore: boolean;
+  nextCursor: string | null;
+} = { isD1: false, missingDueDateCount: 0, hasMore: false, nextCursor: null };
 const CACHE_DURATION = 15000; // 快取有效期 15 秒，降低以提高即時性
 const ORDERS_PAGE_SIZE = 500;
+const D1_PAGE_SIZE = 100;
 const MAX_ORDER_RECORDS = 20_000;
 const MAX_ORDER_PAGES = MAX_ORDER_RECORDS / ORDERS_PAGE_SIZE;
 
+export const getLastOrdersMeta = () => ({ ...lastOrdersMeta });
+
+export interface OrderFetchFilters {
+  status?: string;
+  deliveryMethod?: string;
+  search?: string;
+  date?: string;
+  dateRange?: {
+    startDate?: string;
+    endDate?: string;
+  };
+  paymentStatus?: string;
+  lifecycle?: 'active' | 'archived' | 'all';
+  dueMissing?: boolean;
+  orderType?: '' | 'normal' | 'reship' | 'legacy_import';
+}
+
+export interface OrdersPageLoadResult {
+  orders: Order[];
+  isD1: boolean;
+  hasMore: boolean;
+  nextCursor: string | null;
+  missingDueDateCount: number;
+}
+
 class OrderPageExpiredError extends Error {}
 
-async function fetchOrderPage(cursor: string | null): Promise<OrdersPageResponse> {
-  const params = new URLSearchParams({ page_size: String(ORDERS_PAGE_SIZE) });
+function isD1PaginationResponse(result: OrdersPageResponse): boolean {
+  const page = result.pagination;
+  return Boolean(
+    page
+    && typeof page.has_more === 'boolean'
+    && (typeof page.snapshot_revision !== 'string' || !page.snapshot_revision),
+  );
+}
+
+function buildD1QueryParams(filters?: OrderFetchFilters, pageSize = ORDERS_PAGE_SIZE, cursor: string | null = null): URLSearchParams {
+  const params = new URLSearchParams({ page_size: String(pageSize) });
   if (cursor !== null) params.set('cursor', cursor);
+  if (filters?.lifecycle && filters.lifecycle !== 'active') params.set('lifecycle', filters.lifecycle);
+  if (filters?.dueMissing) {
+    params.set('due', 'missing');
+  } else {
+    const startDate = filters?.dateRange?.startDate;
+    const endDate = filters?.dateRange?.endDate;
+    if (startDate) params.set('due_from', startDate);
+    if (endDate) params.set('due_to', endDate);
+  }
+  if (filters?.status && filters.status !== '所有狀態') params.set('status', filters.status);
+  if (filters?.orderType) params.set('order_type', filters.orderType);
+  if (filters?.search?.trim()) params.set('search', filters.search.trim());
+  return params;
+}
+
+/** 外部託運單／列印單專用備註：D1 只輸出 customer_note，避免洩漏 admin_note（sheet_import 歷史匯入單例外保留原備註）。 */
+export function getExternalOrderNote(order: Pick<Order, 'isD1' | 'source' | 'customer_note' | 'admin_note' | 'notes'>): string {
+  if (!order.isD1 && order.customer_note === undefined && order.admin_note === undefined) {
+    return order.notes || '';
+  }
+  const customerNote = (order.customer_note || '').trim();
+  if (customerNote) return customerNote;
+  if (order.source === 'sheet_import') {
+    return (order.admin_note || '').trim();
+  }
+  return '';
+}
+
+export function mapRowToOrder(row: SheetRowData, idx: number): Order {
+  const isD1 = typeof row.revision === 'number' || typeof row.lifecycle_state === 'string';
+  const rawCreated = row.createdAt ?? row.訂單時間 ?? row[0];
+  const createdAt = isD1
+    ? (row.created_at_precision === 'unknown' ? '' : String(rawCreated || ''))
+    : String(rawCreated || new Date().toISOString().split('T')[0]);
+  const id = String(row.id || `generated_id_${idx}`);
+  const orderNumber = String(row.orderNumber || row.order_number || `ORD-${Date.now()}-${idx}`);
+  const customerName = String(row.customerName || row.customer?.name || row.姓名 || row[1] || '');
+  const customerPhone = String(row.customerPhone || row.customer?.phone || row.電話 || row[2] || '');
+
+  let itemsArray: OrderItem[] = [];
+  if (Array.isArray(row.order_items) && row.order_items.length > 0 && !(Array.isArray(row.priced_items) && row.priced_items.length > 0)) {
+    itemsArray = row.order_items.map((item) => {
+      const price = typeof item.unit_price_cents === 'number' ? item.unit_price_cents / 100 : 0;
+      const qty = Number(item.quantity) || 0;
+      return {
+        id: item.id,
+        product_id: item.product_id,
+        product: item.product_name,
+        quantity: qty,
+        allocated_quantity: item.allocated_quantity,
+        price,
+        subtotal: price * qty,
+      };
+    });
+  } else if (typeof row.items === 'string' && row.items.trim() !== '') {
+    const raw = String(row.items).trim();
+    itemsArray = raw.split(/[，,]/).map((itemStr: string) => {
+      const parts = itemStr.trim().split(/\s*[xX×]\s*/);
+      const product = parts[0] ? parts[0].trim() : '未知商品';
+      const quantity = Number(parts[1]) || 1;
+      let price = 0;
+      if (product.includes('原味蘿蔔糕')) { price = 250; }
+      else if (product.includes('芋頭粿')) { price = 350; }
+      else if (product.includes('台式鹹蘿蔔糕')) { price = 350; }
+      else if (product.includes('鳳梨豆腐乳')) { price = 300; }
+      if (parts.length > 2 && parts[2] && !isNaN(Number(parts[2]))) {
+        price = Number(parts[2]);
+      }
+      const safePrice = isNaN(price) || price < 0 ? 0 : price;
+      const safeQty = isNaN(quantity) || quantity < 0 ? 0 : quantity;
+      return { product, quantity: safeQty, price: safePrice, subtotal: safePrice * safeQty };
+    });
+  } else if (Array.isArray(row.items)) {
+    itemsArray = row.items.map((item: { product?: string; quantity?: number; price?: number }) => {
+      let price = Number(item.price);
+      let quantity = Number(item.quantity);
+      price = isNaN(price) || price < 0 ? 0 : price;
+      quantity = isNaN(quantity) || quantity < 0 ? 0 : quantity;
+      return { product: String(item.product || '未知商品'), quantity, price, subtotal: price * quantity };
+    });
+  }
+
+  const formattedDueDate = parseCalendarDateKey(row.dueDate) ?? '';
+  const unitPricesConfirmed = Array.isArray(row.priced_items) && row.priced_items.length > 0;
+  const total = typeof row.total_cents === 'number'
+    ? row.total_cents / 100
+    : (!isNaN(Number(row.amount)) && Number(row.amount) > 0)
+      ? Number(row.amount)
+      : itemsArray.reduce((sum, i) => sum + i.subtotal, 0);
+
+  return {
+    unitPricesConfirmed,
+    isD1,
+    price_options: row.price_options,
+    revision: row.revision,
+    can_manage: row.can_manage,
+    can_edit_items: row.can_edit_items,
+    historical: row.historical,
+    operation_pending: row.operation_pending,
+    legacy_order_number: row.legacy_order_number,
+    customer_id: row.customer_id,
+    parent_order_id: row.parent_order_id,
+    order_type: row.order_type,
+    source: row.source,
+    inventory_authority: row.inventory_authority,
+    lifecycle_state: row.lifecycle_state,
+    archived_at: row.archived_at,
+    archived_by: row.archived_by,
+    amount_state: row.amount_state,
+    subtotal_cents: row.subtotal_cents,
+    shipping_cents: row.shipping_cents,
+    adjustment_cents: row.adjustment_cents,
+    total_cents: row.total_cents,
+    store_id: row.store_id,
+    store_name: row.store_name,
+    store_address: row.store_address,
+    contact_method: row.contact_method,
+    social_account: row.social_account,
+    customer_note: row.customer_note,
+    admin_note: row.admin_note,
+    legacy_due_date_raw: row.legacy_due_date_raw,
+    legacy_unparsed: row.legacy_unparsed,
+    has_shipped: row.has_shipped,
+    stock_restored: row.stock_restored,
+    created_at_precision: row.created_at_precision,
+    createdAt,
+    id,
+    orderNumber,
+    customer: { name: customerName, phone: customerPhone },
+    items: unitPricesConfirmed
+      ? row.priced_items!
+      : isD1 && Array.isArray(row.order_items)
+        ? itemsArray
+        : itemsArray.map((i) => ({ ...i, price: 0, subtotal: 0 })),
+    total,
+    dueDate: formattedDueDate,
+    deliveryTime: String(row.deliveryTime || ''),
+    notes: String(row.note || row.customer?.note || row.備註 || ''),
+    status: String(row.status || '訂單確認中') as Order['status'],
+    deliveryMethod: String(row.deliveryMethod || ''),
+    deliveryAddress: String(row.deliveryAddress || ''),
+    paymentMethod: String(row.paymentMethod || ''),
+    paymentStatus: String(row.paymentStatus || row['paymentStatus'] || row['款項'] || '') as Order['paymentStatus'],
+  };
+}
+
+async function fetchOrderPage(
+  cursor: string | null,
+  pageSize = ORDERS_PAGE_SIZE,
+  serverFilters?: OrderFetchFilters,
+): Promise<OrdersPageResponse> {
+  const params = serverFilters
+    ? buildD1QueryParams(serverFilters, pageSize, cursor)
+    : new URLSearchParams({ page_size: String(pageSize), ...(cursor !== null ? { cursor } : {}) });
 
   const response = await apiCall(`/api/orders?${params.toString()}`, { method: 'GET' });
   if (!response.ok) {
@@ -106,7 +301,33 @@ async function fetchOrderPage(cursor: string | null): Promise<OrdersPageResponse
   return result;
 }
 
-async function collectOrderPages(): Promise<SheetRowData[]> {
+export async function fetchOrdersKeysetPage(
+  filters?: OrderFetchFilters,
+  cursor: string | null = null,
+): Promise<OrdersPageLoadResult> {
+  const result = await fetchOrderPage(cursor, D1_PAGE_SIZE, filters);
+  const d1 = isD1PaginationResponse(result);
+  const page = result.pagination!;
+  const mapped = result.data!.map(mapRowToOrder);
+  const hasMore = d1 ? Boolean(page.has_more && page.next_cursor) : false;
+  const nextCursor = hasMore ? page.next_cursor : null;
+  const missingDueDateCount = Number(result.missing_due_date_count ?? 0);
+  lastOrdersMeta = { isD1: d1, missingDueDateCount, hasMore, nextCursor };
+  return {
+    orders: filters
+      ? filterOrdersInMemory(
+          mapped,
+          d1 ? { deliveryMethod: filters.deliveryMethod, paymentStatus: filters.paymentStatus } : filters,
+        )
+      : mapped,
+    isD1: d1,
+    hasMore,
+    nextCursor,
+    missingDueDateCount,
+  };
+}
+
+async function collectOrderPages(serverFilters?: OrderFetchFilters): Promise<SheetRowData[]> {
   const rows: SheetRowData[] = [];
   const seenCursors = new Set<string>();
   const seenOrderIds = new Set<string>();
@@ -114,15 +335,44 @@ async function collectOrderPages(): Promise<SheetRowData[]> {
   let snapshotRevision: string | null = null;
   let total: number | null = null;
   let pageSize: number | null = null;
+  let detectedD1: boolean | null = null;
 
   for (let pageNumber = 0; pageNumber < MAX_ORDER_PAGES; pageNumber += 1) {
-    const result = await fetchOrderPage(cursor);
+    const result = await fetchOrderPage(cursor, ORDERS_PAGE_SIZE, serverFilters);
     const page = result.pagination!;
+    const isD1 = isD1PaginationResponse(result);
+    if (detectedD1 === null) detectedD1 = isD1;
 
-    if (!Number.isInteger(page.total) || page.total < 0) {
+    if (isD1) {
+      if (page.next_cursor !== null && (typeof page.next_cursor !== 'string' || !page.next_cursor)) {
+        throw new Error('訂單分頁游標格式錯誤，無法確認資料完整性');
+      }
+      for (const row of result.data!) {
+        const id = String(row.id || '');
+        if (!id) throw new Error('訂單識別缺失，無法確認資料完整性');
+        if (seenOrderIds.has(id)) throw new Error('訂單分頁包含重複識別，請重新載入後再試');
+        seenOrderIds.add(id);
+        rows.push(row);
+      }
+      lastOrdersMeta = {
+        isD1: true,
+        missingDueDateCount: Number(result.missing_due_date_count ?? 0),
+        hasMore: Boolean(page.has_more && page.next_cursor),
+        nextCursor: page.has_more ? page.next_cursor : null,
+      };
+      if (!page.has_more || page.next_cursor === null) {
+        return rows;
+      }
+      if (seenCursors.has(page.next_cursor)) throw new Error('訂單分頁游標重複，請重新載入後再試');
+      seenCursors.add(page.next_cursor);
+      cursor = page.next_cursor;
+      continue;
+    }
+
+    if (!Number.isInteger(page.total) || page.total! < 0) {
       throw new Error('訂單總筆數格式錯誤，無法確認資料完整性');
     }
-    if (page.total > MAX_ORDER_RECORDS) {
+    if (page.total! > MAX_ORDER_RECORDS) {
       throw new Error('訂單總筆數超過安全載入上限（20,000 筆），請縮小查詢範圍或聯繫管理員。');
     }
     if (page.page_size !== ORDERS_PAGE_SIZE) {
@@ -134,19 +384,19 @@ async function collectOrderPages(): Promise<SheetRowData[]> {
     if (page.next_cursor !== null && (typeof page.next_cursor !== 'string' || !page.next_cursor)) {
       throw new Error('訂單分頁游標格式錯誤，無法確認資料完整性');
     }
-    if (result.data.length > page.page_size) {
+    if (result.data!.length > page.page_size) {
       throw new Error('訂單頁面超出回應上限，無法確認資料完整性');
     }
 
     if (snapshotRevision === null) {
       snapshotRevision = page.snapshot_revision;
-      total = page.total;
+      total = page.total!;
       pageSize = page.page_size;
     } else if (page.snapshot_revision !== snapshotRevision || page.total !== total || page.page_size !== pageSize) {
       throw new Error('訂單分頁快照不一致，請重新載入後再試');
     }
 
-    for (const row of result.data) {
+    for (const row of result.data!) {
       const id = String(row.id || '');
       if (!id) throw new Error('訂單識別缺失，無法確認資料完整性');
       if (seenOrderIds.has(id)) throw new Error('訂單分頁包含重複識別，請重新載入後再試');
@@ -154,13 +404,14 @@ async function collectOrderPages(): Promise<SheetRowData[]> {
       rows.push(row);
     }
 
-    if (rows.length > page.total) throw new Error('訂單分頁筆數超出總數，無法確認資料完整性');
+    if (rows.length > page.total!) throw new Error('訂單分頁筆數超出總數，無法確認資料完整性');
     if (page.next_cursor === null) {
-      if (rows.length !== page.total) throw new Error('訂單分頁未回傳完整資料，請重新載入後再試');
+      if (rows.length !== page.total!) throw new Error('訂單分頁未回傳完整資料，請重新載入後再試');
+      lastOrdersMeta = { isD1: false, missingDueDateCount: 0, hasMore: false, nextCursor: null };
       return rows;
     }
     if (seenCursors.has(page.next_cursor)) throw new Error('訂單分頁游標重複，請重新載入後再試');
-    if (rows.length >= page.total || result.data.length === 0) {
+    if (rows.length >= page.total! || result.data!.length === 0) {
       throw new Error('訂單分頁游標與總筆數不一致，請重新載入後再試');
     }
 
@@ -171,33 +422,38 @@ async function collectOrderPages(): Promise<SheetRowData[]> {
   throw new Error('訂單分頁超過安全頁數上限（40 頁），請縮小查詢範圍或聯繫管理員。');
 }
 
-async function fetchCompleteOrderSnapshot(): Promise<SheetRowData[]> {
+async function fetchCompleteOrderSnapshot(serverFilters?: OrderFetchFilters): Promise<SheetRowData[]> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      return await collectOrderPages();
+      return await collectOrderPages(serverFilters);
     } catch (error) {
       if (!(error instanceof OrderPageExpiredError)) throw error;
       if (attempt === 1) throw new Error('訂單資料連續更新，請重新載入後再試。');
-      // An expired cursor invalidates every row already collected. Restart once
-      // from the first page; never return a partial mixture of snapshots.
     }
   }
   throw new Error('訂單資料無法載入，請重新載入後再試。');
 }
 
-// 直接從 Google Sheets API 取得訂單，不再使用 mockOrders
-export const fetchOrders = async (filters?: {
-  status?: string;
-  deliveryMethod?: string;
-  search?: string;
-  date?: string;
-  dateRange?: {
-    startDate?: string;
-    endDate?: string;
-  };
-  paymentStatus?: string;
-}, options?: { forceRefresh?: boolean }): Promise<Order[]> => {
-  // 檢查是否有快取且未過期；任何篩選條件皆應優先複用有效快取並在記憶體過濾
+// 取得訂單（相容 D1 鍵集分頁與舊 Google Sheets 分頁）
+export const fetchOrders = async (
+  filters?: OrderFetchFilters,
+  options?: { forceRefresh?: boolean },
+): Promise<Order[]> => {
+  const needsServerSlice = Boolean(
+    (filters?.lifecycle && filters.lifecycle !== 'active')
+    || filters?.dueMissing
+    || filters?.orderType,
+  );
+  if (needsServerSlice) {
+    const rows = await fetchCompleteOrderSnapshot(filters);
+    const mapped = rows.map(mapRowToOrder);
+    // D1 已在伺服器端套用搜尋／狀態／日期；前端只補伺服器不支援的配送與付款篩選。
+    return filterOrdersInMemory(
+      mapped,
+      mapped[0]?.isD1 ? { deliveryMethod: filters!.deliveryMethod, paymentStatus: filters!.paymentStatus } : filters!,
+    );
+  }
+
   const now = Date.now();
   if (orderCache && !options?.forceRefresh && (now - orderCache.timestamp < CACHE_DURATION)) {
     return filters ? filterOrdersInMemory(orderCache.data, filters) : orderCache.data;
@@ -209,7 +465,6 @@ export const fetchOrders = async (filters?: {
     inFlightOrderSnapshot = null;
   }
 
-  // 同世代內共用正在進行的快照請求，避免首屏父子元件並發重複撈取
   let snapshotPromise: Promise<Order[]>;
   if (!options?.forceRefresh && inFlightOrderSnapshot && inFlightOrderSnapshot.generation === orderCacheGeneration) {
     snapshotPromise = inFlightOrderSnapshot.promise;
@@ -217,94 +472,9 @@ export const fetchOrders = async (filters?: {
     const requestGeneration = orderCacheGeneration;
     const nextPromise = (async (): Promise<Order[]> => {
       const rows = await fetchCompleteOrderSnapshot();
-
-      // Sheets：將資料轉換成前端 Order 型別
-      const mapped: Order[] = rows.map((row: SheetRowData, idx: number) => {
-        const createdAt = String(row.createdAt || row.訂單時間 || row[0] || new Date().toISOString().split('T')[0]);
-    const id = String(row.id || `generated_id_${idx}`); // 提供預設ID以防萬一
-    const orderNumber = String(row.orderNumber || `ORD-${Date.now()}-${idx}`); // 提供預設訂單號
-    const customerName = String(row.customerName || row.customer?.name || row.姓名 || row[1] || '');
-    const customerPhone = String(row.customerPhone || row.customer?.phone || row.電話 || row[2] || '');
-
-    let itemsArray: { product: string; quantity: number; price: number; subtotal: number }[] = [];
-    if (typeof row.items === 'string' && row.items.trim() !== '') {
-      const raw = String(row.items).trim();
-      itemsArray = raw.split(/[，,]/).map((itemStr: string) => {
-        const parts = itemStr.trim().split(/\s*[xX×]\s*/);
-        const product = parts[0] ? parts[0].trim() : '未知商品';
-        const quantity = Number(parts[1]) || 1;
-        let price = 0;
-        // 自動對應單價（可依實際品項再擴充）
-        if (product.includes('原味蘿蔔糕')) {price = 250;}
-        else if (product.includes('芋頭粿')) {price = 350;}
-        else if (product.includes('台式鹹蘿蔔糕')) {price = 350;}
-        else if (product.includes('鳳梨豆腐乳')) {price = 300;}
-        // 如果 Google Sheet 提供單價，則使用提供的單價（第三段）
-        if (parts.length > 2 && parts[2] && !isNaN(Number(parts[2]))) {
-          price = Number(parts[2]);
-        }
-        const safePrice = isNaN(price) || price < 0 ? 0 : price;
-        const safeQty = isNaN(quantity) || quantity < 0 ? 0 : quantity;
-        return {
-          product,
-          quantity: safeQty,
-          price: safePrice,
-          subtotal: safePrice * safeQty,
-        };
-      });
-    } else if (Array.isArray(row.items)) {
-      // 如果 items 已經是陣列格式 (雖然目前邏輯是字串，但增加彈性)
-      itemsArray = row.items.map((item: { product?: string; quantity?: number; price?: number }) => {
-        let price = Number(item.price);
-        let quantity = Number(item.quantity);
-        price = isNaN(price) || price < 0 ? 0 : price;
-        quantity = isNaN(quantity) || quantity < 0 ? 0 : quantity;
-        return {
-          product: String(item.product || '未知商品'),
-          quantity,
-          price,
-          subtotal: price * quantity,
-        };
-      });
-    }
-
-    // Delivery dates are calendar values, not instants; reject malformed dates without rollover.
-    const formattedDueDate = parseCalendarDateKey(row.dueDate) ?? '';
-
-    const unitPricesConfirmed = Array.isArray(row.priced_items) && row.priced_items.length > 0;
-
-    return {
-      unitPricesConfirmed,
-      price_options: row.price_options,
-      revision: row.revision, can_manage: row.can_manage, can_edit_items: row.can_edit_items, historical: row.historical, operation_pending: row.operation_pending,
-      createdAt,
-      id,
-      orderNumber,
-      customer: {
-        name: customerName,
-        phone: customerPhone
-      },
-      items: row.priced_items || itemsArray.map(i=>({...i,price:0,subtotal:0})),
-      total: (!isNaN(Number(row.amount)) && Number(row.amount) > 0)
-        ? Number(row.amount)
-        : itemsArray.reduce((sum, i) => sum + i.subtotal, 0),
-      dueDate: formattedDueDate,
-      deliveryTime: String(row.deliveryTime || ''),
-      notes: String(row.note || row.customer?.note || row.note || row.備註 || ''),
-      status: String(row.status || '訂單確認中') as Order['status'], // 提供預設狀態
-      deliveryMethod: String(row.deliveryMethod || ''),
-      deliveryAddress: String(row.deliveryAddress || ''),
-      paymentMethod: String(row.paymentMethod || ''),
-      paymentStatus: String(row.paymentStatus || row['paymentStatus'] || row['款項'] || '') as Order['paymentStatus']
-    };
-      });
-
-      // 只在世代未失效時回寫快取，避免晚回舊回應覆蓋新狀態
+      const mapped = rows.map(mapRowToOrder);
       if (requestGeneration === orderCacheGeneration) {
-        orderCache = {
-          timestamp: Date.now(),
-          data: mapped,
-        };
+        orderCache = { timestamp: Date.now(), data: mapped };
       }
       return mapped;
     })().finally(() => {
@@ -321,18 +491,16 @@ export const fetchOrders = async (filters?: {
 };
 
 // 在記憶體中過濾訂單資料的函數
-const filterOrdersInMemory = (orders: Order[], filters: {
-  status?: string;
-  deliveryMethod?: string;
-  search?: string;
-  date?: string;
-  dateRange?: {
-    startDate?: string;
-    endDate?: string;
-  };
-  paymentStatus?: string;
-}): Order[] => {
+const filterOrdersInMemory = (orders: Order[], filters: OrderFetchFilters): Order[] => {
   let filteredOrders = [...orders];
+
+  if (filters.dueMissing) {
+    filteredOrders = filteredOrders.filter((order) => !parseCalendarDateKey(order.dueDate));
+  }
+
+  if (filters.orderType) {
+    filteredOrders = filteredOrders.filter((order) => order.order_type === filters.orderType);
+  }
 
   if (filters.status && filters.status !== '所有狀態') {
     filteredOrders = filteredOrders.filter(order => order.status === filters.status);
@@ -407,11 +575,13 @@ export const clearOrderCache = () => {
 export const fetchOrderStats = async (filters?: Parameters<typeof fetchOrders>[0]): Promise<OrderStats> => {
   const orders = await fetchOrders(filters);
 
-  // 計算未收費訂單數量（款項狀態為空、未收費或未全款）
+  // 計算未收費訂單數量（排除零元補寄單；款項狀態為空、未收費或未全款）
   const unpaidOrders = orders.filter(order =>
-    !order.paymentStatus ||
-    order.paymentStatus === '未收費' ||
-    order.paymentStatus === '未全款'
+    order.order_type !== 'reship' && (
+      !order.paymentStatus ||
+      order.paymentStatus === '未收費' ||
+      order.paymentStatus === '未全款'
+    )
   );
 
   // 計算所有訂單總金額
@@ -453,21 +623,21 @@ export const fetchOrderStats = async (filters?: Parameters<typeof fetchOrders>[0
 };
 
 // 注意：Google Sheets API 不支援直接修改資料，若需更新請自行設計後端 API 處理
-export const updateOrderStatus = (id:string,status:Order['status'],revision?:string):Promise<MutationReceipt> => mutateOrder(id,revision,{kind:'status',status}).then(result=>{clearOrderCache();return result;});
+export const updateOrderStatus = (id:string,status:Order['status'],revision?:string|number):Promise<MutationReceipt> => mutateOrder(id,revision,{kind:'status',status}).then(result=>{clearOrderCache();return result;});
 
 // 批次更新訂單狀態
 export const batchUpdateOrderStatus = async (ids:string[],status:Order['status'],snapshots:Order[]=[]):Promise<BatchDeleteOrdersResponse> => {const results:BatchDeleteOrdersResponse['results']=[];for(const id of ids){try{const r=await updateOrderStatus(id,status,snapshots.find(o=>o.id===id)?.revision);results.push({id,success:true,message:r.warning||'已更新'});}catch(e){results.push({id,success:false,message:e instanceof Error?e.message:'結果尚待確認'});}}return {success:true,results,totalDeleted:results.filter(r=>r.success).length,totalFailed:results.filter(r=>!r.success).length};};
 
 // 批次更新款項狀態
-export const updateOrderPaymentStatus = (id:string,status:string,revision?:string):Promise<MutationReceipt> => mutateOrder(id,revision,{kind:'payment',status}).then(result=>{clearOrderCache();return result;});
+export const updateOrderPaymentStatus = (id:string,status:string,revision?:string|number):Promise<MutationReceipt> => mutateOrder(id,revision,{kind:'payment',status}).then(result=>{clearOrderCache();return result;});
 
 export const batchUpdateOrderPaymentStatus = async (ids:string[],status:string,snapshots:Order[]=[]):Promise<BatchDeleteOrdersResponse> => {const results:BatchDeleteOrdersResponse['results']=[];for(const id of ids){try{await updateOrderPaymentStatus(id,status,snapshots.find(o=>o.id===id)?.revision);results.push({id,success:true,message:'已更新'});}catch(e){results.push({id,success:false,message:e instanceof Error?e.message:'結果尚待確認'});}}return {success:true,results,totalDeleted:results.filter(r=>r.success).length,totalFailed:results.filter(r=>!r.success).length};};
 
 // 更新訂單商品
-export const updateOrderItems = (id:string,items:OrderItem[],_quotedTotal:number,revision?:string):Promise<MutationReceipt> => {if(items.some(i=>!i.product_id))return Promise.reject(new Error('請先確認商品識別與成交單價'));return mutateOrder(id,revision,{kind:'items',items:items.map(i=>({product_id:i.product_id,quantity:i.quantity}))}).then(result=>{clearOrderCache();return result;});};
+export const updateOrderItems = (id:string,items:OrderItem[],_quotedTotal:number,revision?:string|number):Promise<MutationReceipt> => {if(items.some(i=>!i.product_id))return Promise.reject(new Error('請先確認商品識別與成交單價'));return mutateOrder(id,revision,{kind:'items',items:items.map(i=>({product_id:i.product_id,quantity:i.quantity}))}).then(result=>{clearOrderCache();return result;});};
 
 // 刪除訂單
-export const deleteOrder = (id:string,revision?:string):Promise<MutationReceipt> => mutateOrder(id,revision,{kind:'delete'}).then(result=>{clearOrderCache();return result;});
+export const deleteOrder = (id:string,revision?:string|number):Promise<MutationReceipt> => mutateOrder(id,revision,{kind:'delete'}).then(result=>{clearOrderCache();return result;});
 
 // 批次刪除訂單
 export interface BatchDeleteProgress {done:number;total:number;waitingSeconds?:number;}
@@ -525,6 +695,7 @@ export const detectDuplicateOrders = (orders: Order[]): DuplicateGroup[] => {
   const phoneGroups = new Map<string, DuplicateOrder[]>();
 
   orders.forEach(order => {
+    if (order.order_type === 'reship') {return;}
     const normalizedPhone = canonicalizePhone(order.customer.phone);
     if (!normalizedPhone) {return;} // Invalid numbers must never be merged by a suffix.
 
@@ -563,6 +734,7 @@ export const detectDuplicateOrders = (orders: Order[]): DuplicateGroup[] => {
 export const buildDuplicatePhoneCounts = (orders: Order[]): Map<string, number> => {
   const counts = new Map<string, number>();
   for (const order of orders) {
+    if (order.order_type === 'reship') continue;
     const normalizedPhone = canonicalizePhone(order.customer.phone);
     if (!normalizedPhone) continue;
     counts.set(normalizedPhone, (counts.get(normalizedPhone) ?? 0) + 1);
@@ -572,12 +744,13 @@ export const buildDuplicatePhoneCounts = (orders: Order[]): Map<string, number> 
 
 // 檢查單個訂單是否為重複訂單
 export const isOrderDuplicate = (order: Order, allOrders: Order[]): boolean => {
+  if (order.order_type === 'reship') {return false;}
   const normalizedPhone = canonicalizePhone(order.customer.phone);
   if (!normalizedPhone) {return false;}
 
-  // 計算有相同標準化電話號碼的訂單數量
+  // 計算有相同標準化電話號碼的非補寄訂單數量
   const samePhoneOrders = allOrders.filter(o =>
-    canonicalizePhone(o.customer.phone) === normalizedPhone
+    o.order_type !== 'reship' && canonicalizePhone(o.customer.phone) === normalizedPhone
   );
 
   return samePhoneOrders.length > 1;
@@ -608,7 +781,7 @@ export const generatePrintData = (orders: Order[]): {
     dueDate: order.dueDate,
     deliveryTime: order.deliveryTime,
     paymentMethod: order.paymentMethod,
-    notes: order.notes
+    notes: getExternalOrderNote(order)
   }));
 };
 
@@ -685,7 +858,7 @@ export const exportToCsv = (orders: Order[]): string => {
       genOrderNumber(idx), // 依序產生A001~A100訂單編號
       '2',               // 溫層（固定）
       '0',               // 規格（固定）
-      order.paymentStatus === '已收費' ? '0' : (order.paymentMethod === '貨到付款' ? order.total : '0'), // 代收貨款
+      (order.paymentStatus === '已收費' || order.order_type === 'reship' || !(Number(order.total) > 0)) ? '0' : (order.paymentMethod === '貨到付款' ? order.total : '0'), // 代收貨款
       removeSpecialChars(order.customer.name || ''),          // 收件人-姓名
       formatPhone(order.customer.phone || ''),                // 收件人-電話
       formatCsvField(order.deliveryAddress || ''),            // 收件人-地址
@@ -698,7 +871,7 @@ export const exportToCsv = (orders: Order[]): string => {
       '0015',           // 品類代碼（固定）
       '蘿蔔糕',          // 品名（固定）
       'Y',              // 易碎物品（固定）
-      formatCsvField(order.notes || '')                       // 備註
+      formatCsvField(getExternalOrderNote(order))                       // 備註
     ].join(',');
   });
 
@@ -713,4 +886,4 @@ export const exportToCsv = (orders: Order[]): string => {
   return  csvContent;//BOM +csvContent;
 };
 
-export const initializeOrderPricing = (id:string,revision:string|undefined,prices:Array<{product:string;product_id:string;unit_price:number}>,shipping:number,reason:string)=>mutateOrder(id,revision,{kind:'pricing',prices,shipping,reason}).then(result=>{clearOrderCache();return result;});
+export const initializeOrderPricing = (id:string,revision:string|number|undefined,prices:Array<{product:string;product_id:string;unit_price:number}>,shipping:number,reason:string)=>mutateOrder(id,revision,{kind:'pricing',prices,shipping,reason}).then(result=>{clearOrderCache();return result;});

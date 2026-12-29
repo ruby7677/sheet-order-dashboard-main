@@ -206,6 +206,11 @@ export class D1OrderPricingService {
       const adjustmentCents = input.adjustment_cents ?? order.adjustment_cents;
       const totalCents = subtotalCents + shippingCents + adjustmentCents;
       if (totalCents < 0) throw new D1AdminConflict(400, 'INVALID_TOTAL_AMOUNT', '調整後總金額不可為負數');
+      const explicitDisallowTotalChange =
+        Boolean(raw && typeof raw === 'object' && !Array.isArray(raw) && (raw as Record<string, unknown>).allow_total_change === false);
+      if (explicitDisallowTotalChange && order.total_cents !== null && totalCents !== order.total_cents) {
+        throw new D1AdminConflict(409, 'PRICE_TOTAL_MISMATCH', '未勾選允許變更總金額時，調整後總額不可與原訂單金額不同');
+      }
 
       result = {
         success: true,

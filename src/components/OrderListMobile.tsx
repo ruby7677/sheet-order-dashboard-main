@@ -35,7 +35,7 @@ export interface OrderListMobileProps {
       newPaymentStatus?: PaymentStatus,
       newItems?: OrderItem[],
       newTotal?: number,
-      newRevision?: string
+      newRevision?: string | number
     ) => void
   ) => void;
   onDeleteOrder?: (orderId: string) => void;
@@ -46,7 +46,7 @@ export interface OrderListMobileProps {
     newPaymentStatus?: PaymentStatus,
     newItems?: OrderItem[],
     newTotal?: number,
-    newRevision?: string
+    newRevision?: string | number
   ) => void;
 }
 
@@ -188,7 +188,7 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
           const normalized = canonicalizePhone(order.customer.phone);
           const isDuplicatePhone = normalized !== null && (duplicatePhoneCounts.get(normalized) ?? 0) > 1;
           const sanitizedTel = order.customer.phone.replace(/[^\d+]/g, '');
-          const canQuickEdit = !order.operation_pending && order.can_manage !== false;
+          const canQuickEdit = !order.operation_pending && order.can_manage !== false && order.lifecycle_state !== 'archived';
 
           return (
             <article
@@ -222,6 +222,12 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
                   <span className="shrink-0 rounded bg-muted px-2 py-0.5 font-mono text-xs font-medium text-foreground">
                     {order.orderNumber}
                   </span>
+                  {order.order_type === 'reship' && (
+                    <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">補寄</Badge>
+                  )}
+                  {order.lifecycle_state === 'archived' && (
+                    <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px]">已封存</Badge>
+                  )}
                   <Badge variant="outline" className="shrink-0 gap-1 px-1.5 py-0.5 text-[11px] font-medium">
                     <Truck className="h-3 w-3" />
                     {formatDeliveryShort(order.deliveryMethod)}

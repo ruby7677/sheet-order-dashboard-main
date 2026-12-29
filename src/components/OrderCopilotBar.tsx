@@ -27,6 +27,8 @@ interface OrderCopilotQuickBarProps {
   filters: FilterCriteria;
   onUpdateFilters: (patch: Partial<FilterCriteria>) => void;
   onResetAll: () => void;
+  isD1Mode?: boolean;
+  missingDueDateCount?: number;
 }
 
 /**
@@ -36,12 +38,16 @@ export const OrderCopilotQuickBar: React.FC<OrderCopilotQuickBarProps> = ({
   filters,
   onUpdateFilters,
   onResetAll,
+  isD1Mode = false,
+  missingDueDateCount = 0,
 }) => {
   const currentPeriod = getDeliveryPeriodRange(new Date(), 'current');
   const isCurrentPeriod =
+    !filters.dueMissing &&
     filters.dateRange?.startDate === currentPeriod.startDate &&
     filters.dateRange?.endDate === currentPeriod.endDate;
   const activeCount = countActiveOrderFilters(filters);
+  const currentLifecycle = filters.lifecycle ?? 'active';
 
   const chipClass = (active: boolean) =>
     cn(
@@ -67,6 +73,24 @@ export const OrderCopilotQuickBar: React.FC<OrderCopilotQuickBarProps> = ({
         aria-label="常用快速篩選"
         className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
+        {isD1Mode && (
+          <>
+            <button
+              type="button"
+              className={chipClass(currentLifecycle === 'active')}
+              onClick={() => onUpdateFilters({ lifecycle: 'active' })}
+            >
+              當期
+            </button>
+            <button
+              type="button"
+              className={chipClass(currentLifecycle === 'archived')}
+              onClick={() => onUpdateFilters({ lifecycle: 'archived', dueMissing: false })}
+            >
+              已封存
+            </button>
+          </>
+        )}
         <button
           type="button"
           className={chipClass(activeCount === 0)}
@@ -106,6 +130,7 @@ export const OrderCopilotQuickBar: React.FC<OrderCopilotQuickBarProps> = ({
           className={cn(chipClass(isCurrentPeriod), 'inline-flex items-center gap-1')}
           onClick={() =>
             onUpdateFilters({
+              dueMissing: false,
               dateRange: isCurrentPeriod
                 ? { startDate: undefined, endDate: undefined }
                 : { startDate: currentPeriod.startDate, endDate: currentPeriod.endDate },
@@ -115,6 +140,26 @@ export const OrderCopilotQuickBar: React.FC<OrderCopilotQuickBarProps> = ({
           <Calendar className="h-3.5 w-3.5" />
           本週三～六
         </button>
+        {isD1Mode && (missingDueDateCount > 0 || filters.dueMissing) && (
+          <button
+            type="button"
+            className={cn(
+              chipClass(Boolean(filters.dueMissing)),
+              !filters.dueMissing && 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200',
+              'inline-flex items-center gap-1',
+            )}
+            onClick={() =>
+              onUpdateFilters({
+                lifecycle: 'active',
+                dueMissing: !filters.dueMissing,
+                dateRange: { startDate: undefined, endDate: undefined },
+              })
+            }
+          >
+            <AlertTriangle className="h-3.5 w-3.5" />
+            無日期單（{missingDueDateCount}）
+          </button>
+        )}
       </div>
     </div>
   );
@@ -162,6 +207,21 @@ export const OrderActiveFilterChips: React.FC<OrderActiveFilterChipsProps> = ({
       key: 'date',
       label: `日期：${filters.dateRange.startDate || '不限'}～${filters.dateRange.endDate || '不限'}`,
       onClear: () => onUpdateFilters({ dateRange: { startDate: undefined, endDate: undefined } }),
+    });
+  }
+  if (filters.dueMissing) {
+    chips.push({
+      key: 'dueMissing',
+      label: '僅看無到貨日訂單',
+      onClear: () => onUpdateFilters({ dueMissing: false }),
+    });
+  }
+  if (filters.orderType) {
+    const typeLabels: Record<string, string> = { normal: '一般單', reship: '補寄單', legacy_import: '歷史匯入' };
+    chips.push({
+      key: 'orderType',
+      label: `類型：${typeLabels[filters.orderType] || filters.orderType}`,
+      onClear: () => onUpdateFilters({ orderType: '' }),
     });
   }
   if (filters.search && filters.search.trim() !== '') {

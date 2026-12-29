@@ -10,33 +10,64 @@ export interface ApiResponse<T = unknown> {
 
 export interface OrderPagination {
   next_cursor: string | null;
-  total: number;
+  total?: number;
   page_size: number;
-  snapshot_revision: string;
+  snapshot_revision?: string;
+  has_more?: boolean;
 }
 
 export interface OrdersPageResponse extends ApiResponse<SheetRowData[]> {
   pagination?: OrderPagination;
+  missing_due_date_count?: number;
   code?: string;
 }
 
-// Google Sheets API 原始資料格式
+// Google Sheets / D1 API 原始資料格式
 export interface SheetRowData {
   // 基本訂單資訊
   createdAt?: string;
+  created_at?: string;
+  created_at_precision?: string;
   id?: string;
-  revision?: string;
+  revision?: string | number;
   priced_items?: Array<{product_id:string;product:string;quantity:number;price:number;subtotal:number}> | null;
+  order_items?: Array<{id:number;product_id:string|null;product_name:string;unit_price_cents:number|null;quantity:number;allocated_quantity:number;sort_order:number}>;
   can_manage?: boolean;
   can_edit_items?: boolean;
   historical?: boolean;
   operation_pending?: boolean;
   price_options?: Array<{product_id:string;name:string;price:number}>;
   orderNumber?: string;
+  order_number?: string;
+  legacy_order_number?: string;
+  customer_id?: string | null;
+  parent_order_id?: string | null;
+  order_type?: 'normal' | 'reship' | 'legacy_import';
+  source?: string;
+  inventory_authority?: 'd1_items' | 'legacy_proof' | 'none';
+  lifecycle_state?: 'active' | 'archived';
+  archived_at?: string | null;
+  archived_by?: string | null;
+  amount_state?: 'exact' | 'total_only' | 'unknown';
+  subtotal_cents?: number | null;
+  shipping_cents?: number | null;
+  adjustment_cents?: number;
+  total_cents?: number | null;
+  store_id?: string;
+  store_name?: string;
+  store_address?: string;
+  contact_method?: string;
+  social_account?: string;
+  customer_note?: string;
+  admin_note?: string;
+  legacy_due_date_raw?: string;
+  legacy_unparsed?: boolean;
+  has_shipped?: boolean;
+  stock_restored?: boolean;
   customerName?: string;
   customerPhone?: string;
   items?: string | Array<{product: string; quantity: number; price: number}>;
-  amount?: number;
+  amount?: number | string;
   dueDate?: string;
   deliveryTime?: string;
   note?: string;

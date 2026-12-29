@@ -9,6 +9,8 @@ export const countActiveOrderFilters = (filters: FilterCriteria): number => {
   if (isMeaningfulFilterValue(filters.deliveryMethod, '所有配送方式')) count += 1;
   if (isMeaningfulFilterValue(filters.paymentStatus, '所有付款狀態')) count += 1;
   if (filters.dateRange?.startDate || filters.dateRange?.endDate) count += 1;
+  if (filters.dueMissing) count += 1;
+  if (filters.orderType) count += 1;
   if (filters.search && filters.search.trim() !== '') count += 1;
   return count;
 };

@@ -78,6 +78,7 @@ export interface Env {
   PRODUCTION_SHEET_ID?: string;
 
 	CACHE_KV: KVNamespace;
+	CATALOG_DB?: D1Database;
 	PRODUCT_IMAGES?: R2Bucket;
 	PRODUCT_IMAGE_BASE?: string;
 	SHARED_CVS_STORES?: R2Bucket;
@@ -187,6 +188,9 @@ export interface DashboardStats {
 	completedOrders: number;
 	totalOrders: number;
 	totalCustomers: number;
+	linkedCustomers?: number;
+	invalidPhoneOrders?: number;
+	missingDueDateOrders?: number;
 	statusBreakdown: {
 		confirming: number;
 		processing: number;
@@ -196,8 +200,14 @@ export interface DashboardStats {
 		completed: number;
 		pending: number;
 	};
+	paymentBreakdown?: {
+		paid: number;
+		unpaid: number;
+		partial: number;
+	};
 	dailyStats: Array<{
 		date: string;
 		orders: number;
 	}>;
+	source?: 'd1' | 'sheets';
 }

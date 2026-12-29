@@ -28,6 +28,8 @@ export interface OrderItemEditorProps {
   isLoading?: boolean;
   availableProducts?: Array<{ product_id: string; name: string; price: number }>;
   deliveryMethod?: string;
+  orderType?: 'normal' | 'reship' | 'legacy_import';
+  adjustmentCents?: number;
   /** true 時以內嵌面板呈現（供 OrderDetail 單層抽屜切換，避免雙層巢狀 Dialog） */
   inline?: boolean;
 }
@@ -47,6 +49,8 @@ const OrderItemEditor: React.FC<OrderItemEditorProps> = ({
   isLoading = false,
   availableProducts = [],
   deliveryMethod = '宅配到府',
+  orderType = 'normal',
+  adjustmentCents = 0,
   inline = false,
 }) => {
   const [editedItems, setEditedItems] = useState<OrderItem[]>([]);
@@ -62,13 +66,15 @@ const OrderItemEditor: React.FC<OrderItemEditorProps> = ({
     }
   }, [open, items]);
 
-  const isFreeShippingMethod = ['門市取貨', '來店自取'].includes(deliveryMethod);
-  const subtotal = editedItems.reduce((total, item) => total + item.subtotal, 0);
+  const isReship = orderType === 'reship';
+  const isFreeShippingMethod = isReship || ['門市取貨', '來店自取'].includes(deliveryMethod);
+  const subtotal = isReship ? 0 : editedItems.reduce((total, item) => total + item.subtotal, 0);
   const shippingFee =
     editedItems.length === 0 || isFreeShippingMethod || subtotal >= FREE_SHIPPING_THRESHOLD
       ? 0
       : SHIPPING_FEE;
-  const currentTotal = subtotal + shippingFee;
+  const adjustment = isReship ? 0 : Math.round((adjustmentCents || 0) / 100);
+  const currentTotal = isReship ? 0 : Math.max(0, subtotal + shippingFee + adjustment);
 
   const updateQuantity = (index: number, newQuantity: number) => {
     if (!Number.isInteger(newQuantity) || newQuantity < 1 || newQuantity > 100) {
@@ -312,10 +318,16 @@ const OrderItemEditor: React.FC<OrderItemEditorProps> = ({
         </div>
         <div className="flex items-center justify-between text-muted-foreground">
           <span>
-            運費（{isFreeShippingMethod ? `${deliveryMethod}免運` : `滿 NT$ ${FREE_SHIPPING_THRESHOLD} 免運`}）
+            運費（{isReship ? '零元補寄單免運' : isFreeShippingMethod ? `${deliveryMethod}免運` : `滿 NT$ ${FREE_SHIPPING_THRESHOLD} 免運`}）
           </span>
           <span className="tabular-nums">{shippingFee === 0 ? '免運' : `NT$ ${shippingFee}`}</span>
         </div>
+        {adjustment !== 0 && (
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span>人工調價</span>
+            <span className="tabular-nums">{adjustment > 0 ? `+NT$ ${adjustment}` : `-NT$ ${Math.abs(adjustment)}`}</span>
+          </div>
+        )}
         <div className="flex items-center justify-between border-t pt-2 text-base font-bold text-foreground">
           <span>訂單總金額</span>
           <span className="tabular-nums">NT$ {currentTotal}</span>

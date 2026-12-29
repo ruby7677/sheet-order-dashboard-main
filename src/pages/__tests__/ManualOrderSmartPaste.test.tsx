@@ -279,7 +279,7 @@ describe('手抄單智慧貼上', () => {
     await screen.findByLabelText('原味蘿蔔糕數量');
     paste(SAMPLE);
     await waitFor(() => expect(screen.getByLabelText('客戶姓名')).toHaveValue('李小華'));
-    fireEvent.change(screen.getByLabelText('電話'), { target: { value: '055871234' } });
+    fireEvent.change(screen.getByLabelText('電話'), { target: { value: '012345678' } });
     fireEvent.change(screen.getByLabelText('到貨／取貨日期'), { target: { value: today } });
     fireEvent.change(screen.getByLabelText('付款方式與收款狀態'), { target: { value: 'bank-unpaid' } });
     fireEvent.click(screen.getByRole('button', { name: '核對訂單內容' }));

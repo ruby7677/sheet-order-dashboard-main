@@ -233,3 +233,71 @@ test('non-string cursor id returns 400 and archive replay includes missing_due_d
     db.close();
   }
 });
+
+test('Phase 3B review guards: exact pricing respects allow_total_change=false, total_only confirms with items, and customers returns full global buckets', async () => {
+  const { db, today } = await createSeededDb();
+  const env = makeEnv(db);
+  try {
+    // 1) exact order with explicit allow_total_change: false rejects total change (P2-2)
+    const created = await createNormalOrder(db, {
+      id: '31111111-1111-4111-8111-111111111111',
+      phone: '0912000111',
+      preferred_date: today,
+    });
+    const rejectExact = await api(env, 'pricing', `/api/orders/${created.order_id}/pricing`, {
+      method: 'POST',
+      body: {
+        expected_revision: 1,
+        operation_id: crypto.randomUUID(),
+        reason: '嘗試改總額但未勾選允許',
+        adjustment_cents: -5000,
+        allow_total_change: false,
+      },
+    });
+    assert.equal(rejectExact.status, 409);
+    assert.equal((await rejectExact.json()).code, 'PRICE_TOTAL_MISMATCH');
+
+    // 2) total_only order confirms via items + shipping_cents + allow_total_change=false (P0-2)
+    const totalOnlyId = '32222222-2222-4222-8222-222222222222';
+    await db
+      .prepare(
+        `INSERT INTO orders (
+          id, order_number, legacy_order_number, revision, customer_id, order_type, source,
+          inventory_authority, lifecycle_state, status, payment_method, payment_status,
+          amount_state, subtotal_cents, shipping_cents, adjustment_cents, total_cents,
+          due_date, delivery_method, delivery_address, delivery_time, store_id, store_name, store_address,
+          customer_name, customer_phone, normalized_phone, contact_method, social_account,
+          customer_note, admin_note, items_summary, created_at_precision, created_at, updated_at
+        ) VALUES (?, 'MIG-TOTAL-ONLY', '', 1, NULL, 'normal', 'sheet_migration', 'none', 'active', '訂單確認中', '銀行轉帳', '未收費',
+          'total_only', NULL, NULL, 0, 40000, ?, '宅配到府', '台北市測試路', '', '', '', '',
+          '舊單客', '0912000222', '+886912000222', '', '', '', '', '原味蘿蔔糕 x2', 'ms', ?, ?)`,
+      )
+      .bind(totalOnlyId, today, new Date().toISOString(), new Date().toISOString())
+      .run();
+
+    const confirmRes = await api(env, 'pricing', `/api/orders/${totalOnlyId}/pricing`, {
+      method: 'POST',
+      body: {
+        expected_revision: 1,
+        operation_id: crypto.randomUUID(),
+        reason: '核對舊出貨單確認單價',
+        items: [{ product_id: 'radish', product_name: '原味蘿蔔糕', unit_price_cents: 15000, quantity: 2 }],
+        shipping_cents: 10000,
+        allow_total_change: false,
+      },
+    });
+    assert.equal(confirmRes.status, 200);
+    const confirmBody = await confirmRes.json();
+    assert.equal(confirmBody.amount_state, 'exact');
+    assert.equal(confirmBody.total_cents, 40000);
+
+    // 3) GET /api/customers returns full linked_customer_count and purchase_count_buckets (P1-5)
+    const custRes = await api(env, 'readonly', '/api/customers?page_size=1');
+    assert.equal(custRes.status, 200);
+    const custBody = await custRes.json();
+    assert.equal(custBody.linked_customer_count, 1);
+    assert.deepEqual(custBody.purchase_count_buckets, { '1': 1, '2-5': 0, '5+': 0 });
+  } finally {
+    db.close();
+  }
+});

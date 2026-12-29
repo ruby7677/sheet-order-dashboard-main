@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -11,7 +11,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { Order } from '@/types/order';
-import { initializeOrderPricing } from '@/services/orderService';
+import { clearOrderCache, initializeOrderPricing } from '@/services/orderService';
+import { isDefinitiveD1Rejection, isD1Order, submitD1OrderPricing } from '@/services/d1AdminService';
 
 interface Product {
   id: string;
@@ -43,6 +44,8 @@ export default function HistoricalPriceSetup({
   const [confirmed, setConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const opRef = useRef<{ key: string; id: string } | null>(null);
+  const d1Mode = isD1Order(order);
 
   useEffect(() => {
     if (!open) return;
@@ -50,6 +53,7 @@ export default function HistoricalPriceSetup({
     setError('');
     setConfirmed(false);
     setReason('');
+    opRef.current = null;
     fetch('/api/settings/products', { credentials: 'same-origin' })
       .then(async (r) => {
         if (!r.ok) throw Error('商品資料暫時無法讀取');
@@ -77,9 +81,11 @@ export default function HistoricalPriceSetup({
   }, [open, order]);
 
   const name = (p: Product) => aliases[p.id] || p.name;
+  const matchProduct = (item: Order['items'][number]) =>
+    products.find((p) => (item.product_id && p.id === item.product_id) || name(p) === item.product || p.name === item.product);
   const preview =
     order.items.reduce((sum, item) => {
-      const product = products.find((p) => name(p) === item.product);
+      const product = matchProduct(item);
       return sum + Number(product ? prices[product.id] || 0 : 0) * item.quantity;
     }, 0) + Number(shipping || 0);
   const diff = Math.round((preview - order.total) * 100) / 100;
@@ -89,24 +95,62 @@ export default function HistoricalPriceSetup({
     setError('');
     try {
       if (!confirmed || reason.trim().length < 3) throw Error('請核對成交紀錄並填寫原因（至少 3 個字）');
-      if (
-        products.some(
-          (p) => prices[p.id] === '' || !Number.isFinite(Number(prices[p.id])) || Number(prices[p.id]) < 0
-        )
-      ) {
-        throw Error('請填寫所有商品的有效單價');
+      if (d1Mode) {
+        if (typeof order.revision !== 'number') throw Error('訂單版本資訊不足，請重新載入');
+        const mappedItems = order.items.map((item) => {
+          const product = matchProduct(item);
+          if (!product) throw Error(`無法對應商品「${item.product}」，請先確認商品目錄`);
+          const unit = Number(prices[product.id]);
+          if (prices[product.id] === '' || !Number.isFinite(unit) || unit < 0) {
+            throw Error(`請填寫「${name(product)}」的有效單價`);
+          }
+          return {
+            product_id: product.id,
+            product_name: name(product),
+            unit_price_cents: Math.round(unit * 100),
+            quantity: item.quantity,
+          };
+        });
+        const shippingVal = Number(shipping);
+        if (!Number.isFinite(shippingVal) || shippingVal < 0) throw Error('請填寫有效的原運費');
+        const payload = {
+          items: mappedItems,
+          shipping_cents: Math.round(shippingVal * 100),
+          allow_total_change: false,
+          reason: reason.trim(),
+        };
+        const key = JSON.stringify({ id: order.id, rev: order.revision, payload });
+        if (!opRef.current || opRef.current.key !== key) {
+          opRef.current = { key, id: crypto.randomUUID() };
+        }
+        try {
+          await submitD1OrderPricing(order.id, order.revision, payload, opRef.current.id);
+          opRef.current = null;
+          clearOrderCache();
+        } catch (err) {
+          if (isDefinitiveD1Rejection(err)) opRef.current = null;
+          throw err;
+        }
+      } else {
+        if (
+          products.some(
+            (p) => prices[p.id] === '' || !Number.isFinite(Number(prices[p.id])) || Number(prices[p.id]) < 0
+          )
+        ) {
+          throw Error('請填寫所有商品的有效單價');
+        }
+        await initializeOrderPricing(
+          order.id,
+          order.revision,
+          products.map((p) => ({
+            product: name(p),
+            product_id: p.id,
+            unit_price: Number(prices[p.id]),
+          })),
+          Number(shipping),
+          reason
+        );
       }
-      await initializeOrderPricing(
-        order.id,
-        order.revision,
-        products.map((p) => ({
-          product: name(p),
-          product_id: p.id,
-          unit_price: Number(prices[p.id]),
-        })),
-        Number(shipping),
-        reason
-      );
       onSaved();
       onClose();
     } catch (e) {

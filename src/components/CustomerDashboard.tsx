@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import StatCard from './StatCard';
-import { fetchCustomers, getCustomerStats } from '../services/customerService';
+import { fetchCustomers, getCustomerStats, getLastCustomersMeta } from '../services/customerService';
 import { CustomerStats } from '../types/customer';
 
 interface CustomerDashboardProps {
@@ -18,6 +18,10 @@ const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ refreshTrigger = 
       '5+': 0,
     },
   });
+  const [d1Meta, setD1Meta] = useState<{ isD1: boolean; invalidPhoneCount: number }>({
+    isD1: false,
+    invalidPhoneCount: 0,
+  });
 
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState('');
@@ -33,15 +37,26 @@ const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ refreshTrigger = 
       try {
         const customers = await fetchCustomers(undefined, { forceRefresh: immediate });
         if (stale) return;
-        const customerStats = getCustomerStats(customers);
-        setStats(customerStats);
+        const meta = getLastCustomersMeta();
+        if (meta.isD1) {
+          setD1Meta({ isD1: true, invalidPhoneCount: meta.invalidPhoneCount });
+          setStats({
+            total: meta.linkedCustomerCount,
+            regions: {},
+            purchaseCounts: meta.purchaseCountBuckets ?? getCustomerStats(customers).purchaseCounts,
+          });
+          setTopRegions([]);
+        } else {
+          setD1Meta({ isD1: false, invalidPhoneCount: 0 });
+          const customerStats = getCustomerStats(customers);
+          setStats(customerStats);
+          const sortedRegions = Object.entries(customerStats.regions)
+            .map(([name, count]) => ({ name, count }))
+            .sort((a, b) => b.count - a.count)
+            .slice(0, 3);
+          setTopRegions(sortedRegions);
+        }
         setHasLoadedStats(true);
-
-        const sortedRegions = Object.entries(customerStats.regions)
-          .map(([name, count]) => ({ name, count }))
-          .sort((a, b) => b.count - a.count)
-          .slice(0, 3);
-        setTopRegions(sortedRegions);
       } catch (err) {
         if (stale) return;
         setError(err instanceof Error ? err.message : '客戶統計目前無法讀取，請重新載入。');
@@ -86,8 +101,8 @@ const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ refreshTrigger = 
         dotClassName="bg-[var(--color-status-completed-dot)]"
       />
       <StatCard
-        title={`主要地區：${topRegions[0]?.name || '無資料'}`}
-        value={statValue(topRegions[0]?.count || 0)}
+        title={d1Meta.isD1 ? '無效電話紀錄' : `主要地區：${topRegions[0]?.name || '無資料'}`}
+        value={statValue(d1Meta.isD1 ? d1Meta.invalidPhoneCount : (topRegions[0]?.count || 0))}
         compact
         className="col-span-2 sm:col-span-1"
         dotClassName="bg-primary"

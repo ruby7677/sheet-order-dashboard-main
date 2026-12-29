@@ -12,6 +12,27 @@ export interface Customer {
   items?: string;
 }
 
+export interface D1CustomerStats {
+  verified_order_count: number;
+  legacy_order_count: number;
+  legacy_unknown_count: number;
+  reship_order_count: number;
+  exact_revenue_cents: number;
+  aov_cents: number | null;
+  last_order_at: string | null;
+  exact_revenue_since?: string | null;
+}
+
+export interface D1FrequentAddress {
+  delivery_method: string;
+  delivery_address: string;
+  store_id: string;
+  store_name: string;
+  store_address: string;
+  use_count: number;
+  last_used_at: string;
+}
+
 export interface CustomerWithStats extends Customer {
   purchaseCount: number;
   /** 依購買次數由多到少排序的品名。 */
@@ -23,6 +44,17 @@ export interface CustomerWithStats extends Customer {
   normalizedPhone?: string | null;
   /** Original Sheet rows retained behind the phone-group view. */
   sourceRecords?: CustomerSourceRecord[];
+  /** D1 主庫擴充欄位 */
+  isD1?: boolean;
+  revision?: number;
+  tags?: string[];
+  internal_note?: string;
+  line_user_id?: string | null;
+  d1Stats?: D1CustomerStats;
+  /** invalid_phone 分頁的孤立訂單中繼資訊 */
+  invalidOrderNumber?: string;
+  invalidOrderStatus?: string;
+  invalidOrderTotal?: number | null;
 }
 
 export interface CustomerSourceRecord {
@@ -46,4 +78,6 @@ export interface CustomerFilterCriteria {
   purchaseCount?: string; // '1', '2-5', '5+'
   purchasedItem?: string;
   search?: string;
+  tab?: 'linked' | 'invalid_phone';
+  tag?: string;
 }

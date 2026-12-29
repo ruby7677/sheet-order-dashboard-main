@@ -1,15 +1,15 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
 
-type OrderStatus = '訂單確認中' | '已抄單' | '已出貨' | '取消訂單';
+import type { OrderStatusValue } from '@/types/order';
 
 interface StatusBadgeProps {
-  /** 訂單狀態：訂單確認中／已抄單／已出貨／取消訂單 */
-  status: OrderStatus;
+  /** 訂單狀態：訂單確認中／已抄單／已出貨／取消訂單／歷史狀態不明 */
+  status: OrderStatusValue;
   className?: string;
 }
 
-const STATUS_STYLE: Record<OrderStatus, { badge: string; dot: string }> = {
+const STATUS_STYLE: Record<OrderStatusValue, { badge: string; dot: string; label?: string }> = {
   '訂單確認中': {
     badge: 'status-pending',
     dot: 'bg-[var(--color-status-pending-dot)]',
@@ -26,6 +26,11 @@ const STATUS_STYLE: Record<OrderStatus, { badge: string; dot: string }> = {
     badge: 'status-canceled',
     dot: 'bg-[var(--color-status-canceled-dot)]',
   },
+  legacy_status_unknown: {
+    badge: 'bg-muted text-muted-foreground border border-border',
+    dot: 'bg-muted-foreground',
+    label: '歷史狀態不明',
+  },
 };
 
 const StatusBadge: React.FC<StatusBadgeProps> = ({ status, className }) => {
@@ -40,7 +45,7 @@ const StatusBadge: React.FC<StatusBadgeProps> = ({ status, className }) => {
       )}
     >
       <span aria-hidden="true" className={cn('h-1.5 w-1.5 shrink-0 rounded-full', style.dot)} />
-      <span>{status}</span>
+      <span>{style.label ?? status}</span>
     </span>
   );
 };

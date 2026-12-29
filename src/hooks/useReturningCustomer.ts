@@ -46,7 +46,7 @@ export function useReturningCustomer(generation: MutableRefObject<number>, phone
       ticket === sequence.current && startGeneration === generation.current && canonicalizePhone(phoneRef.current) === canonical;
     setState({ status: 'loading', phone: canonical });
     const timeout = new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error('timeout')), TIMEOUT_MS));
-    Promise.race([fetchCustomers(), timeout])
+    Promise.race([fetchCustomers({ search: canonical }), timeout])
       .then((customers) => {
         if (!stillValid()) return;
         const matches = customers.filter((c) => (c.normalizedPhone ?? canonicalizePhone(c.phone)) === canonical);

@@ -1,4 +1,4 @@
-import { useState, useEffect, useId } from 'react';
+import { useState, useEffect, useId, useRef } from 'react';
 import {
   Select,
   SelectContent,
@@ -7,16 +7,65 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
+import { Input } from '@/components/ui/input';
 import { CustomerFilterCriteria } from '../types/customer';
 import { fetchCustomers } from '../services/customerService';
 
 interface CustomerFiltersProps {
   value: CustomerFilterCriteria;
   refreshTrigger: number;
+  isD1Mode?: boolean;
   onFilterChange: (filters: CustomerFilterCriteria) => void;
 }
 
-export default function CustomerFilters({ value, refreshTrigger, onFilterChange }: CustomerFiltersProps) {
+const TAG_DEBOUNCE_MS = 300;
+
+/** 停止輸入 300ms 或按 Enter 才套用，避免每個按鍵都觸發伺服器全庫查詢；組字中不送出。 */
+function D1TagInput({ id, tag, disabled, onApply }: {
+  id: string;
+  tag: string;
+  disabled: boolean;
+  onApply: (tag: string | undefined) => void;
+}) {
+  const [draft, setDraft] = useState(tag);
+  const timer = useRef<number>();
+  const composing = useRef(false);
+
+  useEffect(() => {
+    setDraft(tag);
+    return () => window.clearTimeout(timer.current);
+  }, [tag, disabled]);
+
+  const apply = (next: string) => {
+    window.clearTimeout(timer.current);
+    if (next.trim() !== tag) onApply(next.trim() || undefined);
+  };
+  const schedule = (next: string) => {
+    window.clearTimeout(timer.current);
+    if (!composing.current) timer.current = window.setTimeout(() => apply(next), TAG_DEBOUNCE_MS);
+  };
+
+  return (
+    <Input
+      id={id}
+      className="h-11 text-base lg:h-9 lg:text-sm"
+      placeholder="輸入標籤名稱（如：熟客、團購主）"
+      maxLength={30}
+      disabled={disabled}
+      value={draft}
+      onChange={(e) => { setDraft(e.target.value); schedule(e.target.value); }}
+      onCompositionStart={() => { composing.current = true; window.clearTimeout(timer.current); }}
+      onCompositionEnd={(e) => { composing.current = false; schedule(e.currentTarget.value); }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        apply(e.currentTarget.value);
+      }}
+    />
+  );
+}
+
+export default function CustomerFilters({ value, refreshTrigger, isD1Mode = false, onFilterChange }: CustomerFiltersProps) {
   const [regions, setRegions] = useState<string[]>(['所有地區']);
   const [products, setProducts] = useState<string[]>(['所有商品']);
   const [optionsError, setOptionsError] = useState('');
@@ -25,8 +74,10 @@ export default function CustomerFilters({ value, refreshTrigger, onFilterChange 
   const regionId = `customer-region-${uid}`;
   const countId = `customer-count-${uid}`;
   const itemId = `customer-item-${uid}`;
+  const tagId = `customer-tag-${uid}`;
 
   useEffect(() => {
+    if (isD1Mode) return;
     let cancelled = false;
     const loadFilterOptions = async () => {
       try {
@@ -52,7 +103,25 @@ export default function CustomerFilters({ value, refreshTrigger, onFilterChange 
     return () => {
       cancelled = true;
     };
-  }, [refreshTrigger]);
+  }, [refreshTrigger, isD1Mode]);
+
+  if (isD1Mode) {
+    return (
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="space-y-1">
+          <label htmlFor={tagId} className="text-xs font-medium text-muted-foreground">
+            客戶標籤（伺服器全庫精確篩選）
+          </label>
+          <D1TagInput
+            id={tagId}
+            tag={value.tag ?? ''}
+            disabled={value.tab === 'invalid_phone'}
+            onApply={(tag) => onFilterChange({ tag })}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3">

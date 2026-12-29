@@ -18,6 +18,7 @@ export async function loadD1AdminTestHarness() {
     `export { default as app } from ${JSON.stringify(path.join(apiRoot, 'src/index.ts'))};
 export { CatalogOrderService } from ${JSON.stringify(path.join(apiRoot, 'src/services/CatalogOrderService.ts'))};
 export { CatalogService } from ${JSON.stringify(path.join(apiRoot, 'src/services/CatalogService.ts'))};
+export { D1DashboardService } from ${JSON.stringify(path.join(apiRoot, 'src/services/D1DashboardService.ts'))};
 `,
   );
   esbuild.buildSync({
@@ -29,7 +30,7 @@ export { CatalogService } from ${JSON.stringify(path.join(apiRoot, 'src/services
     nodePaths: [path.join(apiRoot, 'node_modules')],
   });
 
-  const { app, CatalogOrderService, CatalogService } = await import(pathToFileURL(bundleFile).href);
+  const { app, CatalogOrderService, CatalogService, D1DashboardService } = await import(pathToFileURL(bundleFile).href);
 
   const team = 'd1-admin-test.cloudflareaccess.com';
   const audience = 'd1-admin-test-aud';
@@ -172,5 +173,5 @@ export { CatalogService } from ${JSON.stringify(path.join(apiRoot, 'src/services
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 
-  return { CatalogService, createSeededDb, makeEnv, api, createNormalOrder, cleanup };
+  return { CatalogService, D1DashboardService, createSeededDb, makeEnv, api, createNormalOrder, cleanup };
 }

@@ -15,29 +15,42 @@ import { Separator } from '@/components/ui/separator';
 import { CustomerWithStats } from '../types/customer';
 import { formatOrderDate, formatPurchasedItems } from '../services/customerService';
 import { Phone, MapPin, Package, CreditCard } from 'lucide-react';
+import D1CustomerDetailPanel from './D1CustomerDetailPanel';
 
 interface CustomerDetailProps {
   customer: CustomerWithStats | null;
   open: boolean;
   onClose: () => void;
   onCreateOrder?: (customer: CustomerWithStats) => void;
+  onCustomerUpdated?: () => void;
 }
 
-const CustomerDetail: React.FC<CustomerDetailProps> = ({ customer, open, onClose, onCreateOrder }) => {
+const CustomerDetail: React.FC<CustomerDetailProps> = ({
+  customer,
+  open,
+  onClose,
+  onCreateOrder,
+  onCustomerUpdated,
+}) => {
   const mobile = useIsMobile();
   if (!customer) {return null;}
 
+  const isD1LinkedCustomer = Boolean(customer.isD1 && customer.normalizedPhone !== null);
   const phone = customer.normalizedPhone === null ? null : canonicalizePhone(customer.normalizedPhone ?? customer.phone);
   const content = (
       <>
         <DialogHeader className="pr-10 [overflow-wrap:anywhere]">
           <DialogTitle className="text-xl font-bold">{customer.name} 的客戶資料</DialogTitle>
           <DialogDescription>
-            客戶詳細資訊和訂單歷史
+            {isD1LinkedCustomer ? 'D1 客戶檔案、拆分消費統計、常用地址與歷史訂單' : '客戶詳細資訊和訂單歷史'}
           </DialogDescription>
         </DialogHeader>
 
         <div className="min-h-0 space-y-6 overflow-y-auto overscroll-contain py-2 [overflow-wrap:anywhere]">
+          {isD1LinkedCustomer ? (
+            <D1CustomerDetailPanel customerId={customer.id} onUpdated={onCustomerUpdated} />
+          ) : (
+          <>
           {/* 客戶基本資訊 */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="flex items-center space-x-2">
@@ -99,6 +112,8 @@ const CustomerDetail: React.FC<CustomerDetailProps> = ({ customer, open, onClose
               <p className="py-4 text-center text-muted-foreground">無購買紀錄</p>
             )}
           </section>
+          </>
+          )}
         </div>
 
         <DialogFooter className="gap-2">

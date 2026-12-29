@@ -1,8 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { fetchCustomers, formatOrderDate, formatPurchasedItems } from '../services/customerService';
+import {
+  fetchCustomers,
+  fetchCustomersPage,
+  getLastCustomersMeta,
+  formatOrderDate,
+  formatPurchasedItems,
+} from '../services/customerService';
 import { CustomerWithStats, CustomerFilterCriteria } from '../types/customer';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from './ui/button';
+import { Badge } from './ui/badge';
 import CustomerListMobile from './CustomerListMobile';
 import OrderPagination from './OrderPagination';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -14,6 +21,7 @@ interface CustomerListProps {
   refreshTrigger?: number;
   onCustomersChange: () => void;
   onTotalCountChange?: (total: number) => void;
+  onD1MetaChange?: (meta: { isD1: boolean; invalidPhoneCount: number; linkedCustomerCount: number }) => void;
 }
 
 const CustomerList: React.FC<CustomerListProps> = ({
@@ -23,33 +31,75 @@ const CustomerList: React.FC<CustomerListProps> = ({
   refreshTrigger,
   onCustomersChange,
   onTotalCountChange,
+  onD1MetaChange,
 }) => {
   const [allCustomers, setAllCustomers] = useState<CustomerWithStats[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [isD1Mode, setIsD1Mode] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [page, setPage] = useState(1);
   const itemsPerPage = 20;
   const { toast } = useToast();
+  const loadSeq = useRef(0);
   const onTotalCountChangeRef = useRef(onTotalCountChange);
   onTotalCountChangeRef.current = onTotalCountChange;
+  const onD1MetaChangeRef = useRef(onD1MetaChange);
+  onD1MetaChangeRef.current = onD1MetaChange;
 
   const totalPages = Math.ceil(allCustomers.length / itemsPerPage);
   const currentPage = Math.min(page, totalPages) || 1;
   const customers = allCustomers.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   useEffect(() => {
-    let cancelled = false;
+    const seq = ++loadSeq.current;
     setLoading(true);
+    setLoadingMore(false);
     setLoadError('');
     setPage(1);
-    fetchCustomers(filters)
+    setNextCursor(null);
+
+    const useServerPage = Boolean(
+      filters.tab === 'invalid_phone'
+      || filters.tag?.trim()
+      || ((isD1Mode || getLastCustomersMeta().isD1) && filters.search?.trim()),
+    );
+    const loadPromise = useServerPage
+      ? fetchCustomersPage(filters, null).then((res) => {
+          if (seq === loadSeq.current) {
+            setIsD1Mode(res.isD1);
+            setNextCursor(res.hasMore ? res.nextCursor : null);
+            onD1MetaChangeRef.current?.({
+              isD1: res.isD1,
+              invalidPhoneCount: res.invalidPhoneCount,
+              linkedCustomerCount: res.linkedCustomerCount,
+            });
+          }
+          return res.customers;
+        })
+      : fetchCustomers(filters).then((data) => {
+          if (seq === loadSeq.current) {
+            const meta = getLastCustomersMeta();
+            setIsD1Mode(meta.isD1);
+            setNextCursor(meta.isD1 && meta.hasMore ? meta.nextCursor : null);
+            onD1MetaChangeRef.current?.({
+              isD1: meta.isD1,
+              invalidPhoneCount: meta.invalidPhoneCount,
+              linkedCustomerCount: meta.linkedCustomerCount,
+            });
+          }
+          return data;
+        });
+
+    loadPromise
       .then((data) => {
-        if (cancelled) return;
+        if (seq !== loadSeq.current) return;
         setAllCustomers(data);
         onTotalCountChangeRef.current?.(data.length);
       })
       .catch((error: unknown) => {
-        if (cancelled) return;
+        if (seq !== loadSeq.current) return;
         if (error instanceof Error && error.name === 'AbortError') return;
         const message = error instanceof Error ? error.message : '客戶資料目前無法讀取，請重新載入。';
         setLoadError(message);
@@ -60,12 +110,41 @@ const CustomerList: React.FC<CustomerListProps> = ({
         });
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (seq === loadSeq.current) setLoading(false);
       });
     return () => {
-      cancelled = true;
+      loadSeq.current += 1;
     };
   }, [filters, toast, refreshTrigger]);
+
+  const handleLoadMore = async () => {
+    if (!nextCursor || loadingMore) return;
+    const seq = loadSeq.current;
+    setLoadingMore(true);
+    try {
+      const res = await fetchCustomersPage(filters, nextCursor);
+      if (seq !== loadSeq.current) return;
+      const merged = [...allCustomers, ...res.customers.filter((c) => !allCustomers.some((e) => e.id === c.id))];
+      setAllCustomers(merged);
+      onTotalCountChangeRef.current?.(merged.length);
+      setNextCursor(res.hasMore ? res.nextCursor : null);
+      onD1MetaChangeRef.current?.({
+        isD1: res.isD1,
+        invalidPhoneCount: res.invalidPhoneCount,
+        linkedCustomerCount: res.linkedCustomerCount,
+      });
+    } catch (error) {
+      if (seq === loadSeq.current) {
+        toast({
+          title: '載入更多客戶失敗',
+          description: error instanceof Error ? error.message : '請稍後再試',
+          variant: 'destructive',
+        });
+      }
+    } finally {
+      if (seq === loadSeq.current) setLoadingMore(false);
+    }
+  };
 
   const handlePageChange = (newPage: number) => {
     if (newPage < 1 || newPage > totalPages) return;
@@ -147,7 +226,15 @@ const CustomerList: React.FC<CustomerListProps> = ({
                     }}
                   >
                     <td className="p-3 font-medium text-foreground">
-                      <div>{customer.name}</div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span>{customer.name}</span>
+                        {customer.invalidOrderNumber && (
+                          <Badge variant="outline" className="font-mono text-[10px]">{customer.invalidOrderNumber}</Badge>
+                        )}
+                        {customer.tags?.slice(0, 2).map((tag) => (
+                          <Badge key={tag} variant="secondary" className="text-[10px]">{tag}</Badge>
+                        ))}
+                      </div>
                       {customer.address && (
                         <div className="mt-0.5 max-w-[200px] truncate text-xs text-muted-foreground xl:hidden">
                           {customer.address}
@@ -173,7 +260,12 @@ const CustomerList: React.FC<CustomerListProps> = ({
                       {formatOrderDate(customer.orderTime)}
                     </td>
                     <td className="p-3 text-center font-semibold text-foreground tabular-nums">
-                      {customer.purchaseCount}
+                      <div>{customer.purchaseCount}</div>
+                      {customer.d1Stats && (
+                        <div className="text-[10px] font-normal text-muted-foreground">
+                          正{customer.d1Stats.verified_order_count}/舊{customer.d1Stats.legacy_order_count}
+                        </div>
+                      )}
                     </td>
                     <td
                       className="hidden max-w-[280px] truncate p-3 text-muted-foreground xl:table-cell"
@@ -189,7 +281,6 @@ const CustomerList: React.FC<CustomerListProps> = ({
         </div>
       )}
 
-      {/* 與訂單清單共用同一組 44px 響應式分頁元件 */}
       {!loading && totalPages > 1 && (
         <OrderPagination
           currentPage={currentPage}
@@ -198,6 +289,13 @@ const CustomerList: React.FC<CustomerListProps> = ({
           totalItems={allCustomers.length}
           onPageChange={handlePageChange}
         />
+      )}
+      {!loading && nextCursor && (
+        <div className="border-t p-3 text-center">
+          <Button type="button" variant="outline" size="sm" disabled={loadingMore} onClick={() => void handleLoadMore()}>
+            {loadingMore ? '載入中…' : '載入更多客戶'}
+          </Button>
+        </div>
       )}
     </div>
   );

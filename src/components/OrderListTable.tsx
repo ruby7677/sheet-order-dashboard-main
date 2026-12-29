@@ -15,6 +15,7 @@ interface OrderListTableProps {
   loading: boolean;
   loadError: string;
   selected: string[];
+  isD1Mode?: boolean;
   onSelectAll: (checked: boolean) => void;
   onSelectOrder: (orderId: string, checked: boolean) => void;
   onRowClick: (order: Order) => void;
@@ -39,6 +40,7 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
   loading,
   loadError,
   selected,
+  isD1Mode = false,
   onSelectAll,
   onSelectOrder,
   onRowClick,
@@ -76,7 +78,7 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
               <span className="block text-[10px] font-normal xl:hidden">款項狀態</span>
             </th>
             <th className="hidden w-24 p-3 font-semibold whitespace-nowrap xl:table-cell">款項狀態</th>
-            <th className="w-12 p-2 text-center font-semibold xl:w-16 xl:p-3">操作</th>
+            {!isD1Mode && <th className="w-12 p-2 text-center font-semibold xl:w-16 xl:p-3">操作</th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-border bg-card">
@@ -148,6 +150,16 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
                     <span className="inline-block whitespace-nowrap rounded bg-muted px-2 py-0.5 font-mono text-xs text-foreground">
                       {order.orderNumber}
                     </span>
+                    {order.order_type === 'reship' && (
+                      <Badge variant="secondary" className="mt-1 block w-fit px-1.5 py-0 text-[10px] xl:mx-auto">
+                        補寄
+                      </Badge>
+                    )}
+                    {order.lifecycle_state === 'archived' && (
+                      <Badge variant="outline" className="mt-1 block w-fit px-1.5 py-0 text-[10px] xl:mx-auto">
+                        已封存
+                      </Badge>
+                    )}
                     {order.dueDate && (
                       <div className="mt-1 whitespace-nowrap text-[11px] text-muted-foreground tabular-nums xl:hidden">
                         {order.dueDate}
@@ -220,9 +232,7 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
                   {/* 訂單狀態（平板併入款項狀態雙膠囊） */}
                   <td className="p-2.5 xl:p-3">
                     <div className="flex flex-col items-start gap-1">
-                      <StatusBadge
-                        status={order.status as '訂單確認中' | '已抄單' | '已出貨' | '取消訂單'}
-                      />
+                      <StatusBadge status={order.status} />
                       <div className="xl:hidden">
                         <PaymentStatusBadge status={order.paymentStatus} />
                       </div>
@@ -234,19 +244,21 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
                     <PaymentStatusBadge status={order.paymentStatus} />
                   </td>
 
-                  {/* 操作 */}
-                  <td className="p-2 text-center xl:p-3" onClick={(e) => e.stopPropagation()}>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-11 w-11 text-muted-foreground opacity-100 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 xl:opacity-50 xl:group-hover:opacity-100"
-                      onClick={() => onDeleteOrder(order.id)}
-                      aria-label={`刪除訂單 ${order.orderNumber}`}
-                    >
-                      <Trash className="h-4 w-4" />
-                    </Button>
-                  </td>
+                  {/* 操作（D1 模式停用物理刪單，改從詳情／批次工具列封存） */}
+                  {!isD1Mode && (
+                    <td className="p-2 text-center xl:p-3" onClick={(e) => e.stopPropagation()}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-11 w-11 text-muted-foreground opacity-100 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 xl:opacity-50 xl:group-hover:opacity-100"
+                        onClick={() => onDeleteOrder(order.id)}
+                        aria-label={`刪除訂單 ${order.orderNumber}`}
+                      >
+                        <Trash className="h-4 w-4" />
+                      </Button>
+                    </td>
+                  )}
                 </tr>
               );
             })

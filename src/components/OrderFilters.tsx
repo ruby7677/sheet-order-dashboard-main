@@ -93,11 +93,13 @@ const OrderFilters = forwardRef<OrderFiltersRef, OrderFiltersProps>(({ onFilterC
       endDate: newEndDate ? format(newEndDate, 'yyyy-MM-dd') : undefined,
     };
 
+    const dateChanged = hasUpdate('startDate') || hasUpdate('endDate');
     onFilterChange({
       status: newStatus,
       deliveryMethod: newDeliveryMethod,
       paymentStatus: newPaymentStatus,
       dateRange,
+      ...(dateChanged && (newStartDate || newEndDate) ? { dueMissing: false } : {}),
       search: newSearch,
     });
   };
@@ -129,6 +131,8 @@ const OrderFilters = forwardRef<OrderFiltersRef, OrderFiltersProps>(({ onFilterC
       deliveryMethod: '所有配送方式',
       paymentStatus: '所有付款狀態',
       dateRange: { startDate: undefined, endDate: undefined },
+      dueMissing: false,
+      orderType: '',
       search: '',
     });
   };

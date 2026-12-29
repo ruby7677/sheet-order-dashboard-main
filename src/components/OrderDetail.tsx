@@ -1,28 +1,10 @@
 import { useOrderChangeConfirmation } from '@/hooks/useOrderChangeConfirmation';
 import React, { useState, useEffect } from 'react';
 import HistoricalPriceSetup from './HistoricalPriceSetup';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from '@/components/ui/dialog';
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-} from '@/components/ui/sheet';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import StatusBadge from './StatusBadge';
 import PaymentStatusEditor, { type PaymentStatus } from './PaymentStatusEditor';
 import OrderItemEditor from './OrderItemEditor';
@@ -33,6 +15,15 @@ import { printOrders } from '@/utils/exportUtils';
 import { Trash, Printer, Edit, Phone } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { isD1Order } from '@/services/d1AdminService';
+import D1OrderActionsSection from './D1OrderActionsSection';
+
+export interface OrderCentsUpdate {
+  subtotal_cents?: number;
+  shipping_cents?: number;
+  adjustment_cents?: number;
+  total_cents?: number;
+}
 
 interface OrderDetailProps {
   order: Order | null;
@@ -44,7 +35,8 @@ interface OrderDetailProps {
     newPaymentStatus?: PaymentStatus,
     newItems?: OrderItem[],
     newTotal?: number,
-    newRevision?: string
+    newRevision?: string | number,
+    cents?: OrderCentsUpdate
   ) => void;
 }
 
@@ -63,6 +55,7 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [isEditingItems, setIsEditingItems] = useState(false);
   const [isPricing, setIsPricing] = useState(false);
+  const [d1CatalogProducts, setD1CatalogProducts] = useState<Array<{ product_id: string; name: string; price: number }>>([]);
   const [currentOrder, setCurrentOrder] = useState<Order | null>(null);
   const { toast } = useToast();
 
@@ -87,39 +80,33 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
     onClose();
   };
 
-  const handleStatusChange = async (newStatus: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單') => {
-    if (!order) return;
+  const handleOrderAction = async (
+    label: string,
+    run: () => Promise<void>,
+  ) => {
     setIsUpdating(true);
-    try {
+    try { await run(); } catch (error) {
+      toast({ title: '錯誤', description: error instanceof Error ? error.message : label, variant: 'destructive' });
+    } finally { setIsUpdating(false); }
+  };
+
+  const handleStatusChange = (newStatus: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單') =>
+    order ? handleOrderAction('更新訂單狀態失敗', async () => {
       const receipt = await updateOrderStatus(order.id, newStatus, (currentOrder || order).revision);
       const locksItems = newStatus === '已出貨' || newStatus === '取消訂單';
       setStatus(newStatus);
-      setCurrentOrder((o) =>
-        o ? { ...o, status: newStatus, revision: receipt.revision, can_edit_items: locksItems ? false : o.can_edit_items } : null
-      );
+      setCurrentOrder((o) => o ? { ...o, status: newStatus, revision: receipt.revision, can_edit_items: locksItems ? false : o.can_edit_items } : null);
       toast({ title: '成功', description: receipt.warning || '訂單狀態已更新' });
-      if (typeof onOrderStatusUpdate === 'function') {
-        onOrderStatusUpdate(order.id, newStatus, undefined, undefined, undefined, receipt.revision);
-      }
-    } catch (error) {
-      console.error('Failed to update order status:', error);
-      toast({ title: '錯誤', description: error instanceof Error ? error.message : '更新訂單狀態失敗', variant: 'destructive' });
-    } finally {
-      setIsUpdating(false);
-    }
-  };
+      onOrderStatusUpdate?.(order.id, newStatus, undefined, undefined, undefined, receipt.revision);
+    }) : Promise.resolve();
 
   const handlePrint = () => {
-    if (!order) return;
-    if (printOrders([currentOrder || order]) === false) {
+    if (order && printOrders([currentOrder || order]) === false) {
       toast({ title: '請允許彈出視窗以列印訂單', variant: 'destructive' });
     }
   };
 
-  const handleDelete = () => {
-    if (!order || isDeleting) return;
-    setConfirmDeleteOpen(true);
-  };
+  const handleDelete = () => { if (order && !isDeleting) setConfirmDeleteOpen(true); };
 
   const handleConfirmDelete = async () => {
     if (!order || isDeleting) return;
@@ -130,48 +117,43 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
       setConfirmDeleteOpen(false);
       handleClose();
       window.dispatchEvent(new Event('orders:reload'));
-      if (typeof onOrderStatusUpdate === 'function') {
-        onOrderStatusUpdate(order.id);
-      }
+      onOrderStatusUpdate?.(order.id);
     } catch (error) {
-      console.error('刪除訂單失敗:', error);
-      toast({
-        title: '錯誤',
-        description: `刪除訂單 ${order.orderNumber} 失敗：${error instanceof Error ? error.message : '未知錯誤'}`,
-        variant: 'destructive',
-      });
-    } finally {
-      setIsDeleting(false);
-    }
+      toast({ title: '錯誤', description: `刪除訂單 ${order.orderNumber} 失敗：${error instanceof Error ? error.message : '未知錯誤'}`, variant: 'destructive' });
+    } finally { setIsDeleting(false); }
   };
 
-  const handlePaymentStatusChange = async (newPaymentStatus: PaymentStatus) => {
-    if (!order) return;
-    setIsUpdating(true);
-    try {
+  const handlePaymentStatusChange = (newPaymentStatus: PaymentStatus) =>
+    order ? handleOrderAction('更新款項狀態失敗', async () => {
       const receipt = await updateOrderPaymentStatus(order.id, newPaymentStatus, (currentOrder || order).revision);
       setCurrentOrder((o) => (o ? { ...o, paymentStatus: newPaymentStatus, revision: receipt.revision } : null));
       setPaymentStatus(newPaymentStatus);
       toast({ title: '成功', description: '款項狀態已更新' });
-      if (typeof onOrderStatusUpdate === 'function') {
-        onOrderStatusUpdate(order.id, undefined, newPaymentStatus, undefined, undefined, receipt.revision);
-      }
-    } catch (error) {
-      console.error('Failed to update payment status:', error);
-      toast({ title: '錯誤', description: error instanceof Error ? error.message : '更新款項狀態失敗', variant: 'destructive' });
-    } finally {
-      setIsUpdating(false);
-    }
-  };
+      onOrderStatusUpdate?.(order.id, undefined, newPaymentStatus, undefined, undefined, receipt.revision);
+    }) : Promise.resolve();
 
   const handleEditItems = () => {
     const target = currentOrder || order;
     if (!target) return;
-    if (target.historical && target.unitPricesConfirmed === false) {
+    if ((target.historical && target.unitPricesConfirmed === false) || target.amount_state === 'total_only') {
       setIsPricing(true);
       return;
     }
     if (!target.can_edit_items) return;
+    if (isD1Order(target) && (!target.price_options || target.price_options.length === 0) && d1CatalogProducts.length === 0) {
+      fetch('/api/settings/products', { credentials: 'same-origin' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((body) => {
+          if (Array.isArray(body?.data)) {
+            setD1CatalogProducts(
+              (body.data as Array<{ id: string; name: string; price: number; is_active?: boolean }>)
+                .filter((p) => p.is_active !== false)
+                .map((p) => ({ product_id: p.id, name: p.name, price: p.price })),
+            );
+          }
+        })
+        .catch(() => { /* Keep existing items editable if product catalog fails temporarily */ });
+    }
     setIsEditingItems(true);
   };
 
@@ -180,32 +162,33 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
     setIsUpdating(true);
     try {
       const receipt = await updateOrderItems(currentOrder.id, newItems, newTotal, currentOrder.revision);
-      const updatedOrder = {
+      const cents: OrderCentsUpdate = {
+        ...(typeof receipt.subtotal_cents === 'number' ? { subtotal_cents: receipt.subtotal_cents } : {}),
+        ...(typeof receipt.shipping_cents === 'number' ? { shipping_cents: receipt.shipping_cents } : {}),
+        ...(typeof receipt.adjustment_cents === 'number' ? { adjustment_cents: receipt.adjustment_cents } : {}),
+        ...(typeof receipt.total_cents === 'number' ? { total_cents: receipt.total_cents } : {}),
+      };
+      const updatedOrder: Order = {
         ...currentOrder,
+        ...cents,
         items: receipt.items || newItems,
         total: receipt.total ?? newTotal,
         revision: receipt.revision,
       };
       setCurrentOrder(updatedOrder);
       toast({ title: '成功', description: '訂單商品已更新' });
-      if (typeof onOrderStatusUpdate === 'function') {
-        onOrderStatusUpdate(
-          currentOrder.id,
-          status,
-          undefined,
-          receipt.items || newItems,
-          receipt.total ?? newTotal,
-          receipt.revision
-        );
-      }
+      onOrderStatusUpdate?.(
+        currentOrder.id,
+        status,
+        undefined,
+        receipt.items || newItems,
+        receipt.total ?? newTotal,
+        receipt.revision,
+        cents
+      );
       setIsEditingItems(false);
     } catch (error) {
-      console.error('Failed to update order items:', error);
-      toast({
-        title: '錯誤',
-        description: error instanceof Error ? error.message : '更新訂單商品失敗',
-        variant: 'destructive',
-      });
+      toast({ title: '錯誤', description: error instanceof Error ? error.message : '更新訂單商品失敗', variant: 'destructive' });
     } finally {
       setIsUpdating(false);
     }
@@ -214,10 +197,12 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
   if (!order) return null;
 
   const activeOrder = currentOrder || order;
-  const statusControlsDisabled = isUpdating || Boolean(activeOrder.operation_pending) || activeOrder.can_manage === false;
+  const d1Mode = isD1Order(activeOrder);
+  const isArchived = activeOrder.lifecycle_state === 'archived';
+  const statusControlsDisabled = isUpdating || isArchived || Boolean(activeOrder.operation_pending) || activeOrder.can_manage === false;
   const needsPriceSetup = Boolean(
-    activeOrder.historical &&
-      activeOrder.unitPricesConfirmed === false &&
+    ((activeOrder.historical && activeOrder.unitPricesConfirmed === false) || activeOrder.amount_state === 'total_only') &&
+      !isArchived &&
       !activeOrder.operation_pending &&
       activeOrder.can_manage !== false
   );
@@ -252,7 +237,7 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
           </ModalTitle>
           <StatusBadge status={status} />
         </div>
-        <ModalDescription className="text-xs">建立時間：{activeOrder.createdAt}</ModalDescription>
+        <ModalDescription className="text-xs">建立時間：{activeOrder.createdAt || '不明'}</ModalDescription>
       </ModalHeader>
 
       {/* 置頂固定快捷狀態列：點開即改，不必捲到最底端 */}
@@ -260,7 +245,7 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
         <div className="grid grid-cols-2 gap-2.5">
           <div className="space-y-1">
             <span className="text-xs font-medium text-muted-foreground">訂單狀態</span>
-            <Select value={status} onValueChange={(value: Order['status']) => requestChange(value, () => handleStatusChange(value))} disabled={statusControlsDisabled}>
+            <Select value={status} onValueChange={(value: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單') => requestChange(value, () => handleStatusChange(value))} disabled={statusControlsDisabled}>
               <SelectTrigger className="h-11 w-full bg-background text-sm" aria-label="變更訂單狀態">
                 <SelectValue placeholder="選擇狀態" />
               </SelectTrigger>
@@ -285,10 +270,10 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
 
       {/* 主內容捲動區 */}
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
-        {activeOrder.notes && (
+        {(d1Mode ? activeOrder.customer_note : activeOrder.notes) && (
           <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-100">
             <div className="text-xs font-semibold text-amber-900 dark:text-amber-300">客戶備註</div>
-            <p className="mt-1 whitespace-pre-wrap break-words">{activeOrder.notes}</p>
+            <p className="mt-1 whitespace-pre-wrap break-words">{d1Mode ? activeOrder.customer_note : activeOrder.notes}</p>
           </div>
         )}
 
@@ -380,25 +365,38 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
           </div>
         </div>
 
-        {/* 破壞性操作移至內容底端危險區，避免手機 Footer 誤觸 */}
-        <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-medium text-destructive">刪除訂單</p>
-              <p className="text-xs text-muted-foreground">同步刪除 Google Sheets 資料且不自動回補庫存。</p>
+        {d1Mode ? (
+          <D1OrderActionsSection
+            order={activeOrder}
+            disabled={isUpdating || Boolean(activeOrder.operation_pending) || activeOrder.can_manage === false}
+            onOpenPriceSetup={() => setIsPricing(true)}
+            onReload={() => {
+              window.dispatchEvent(new Event('orders:reload'));
+              onOrderStatusUpdate(order.id);
+              handleClose();
+            }}
+          />
+        ) : (
+          /* 破壞性操作移至內容底端危險區，避免手機 Footer 誤觸 */
+          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-medium text-destructive">刪除訂單</p>
+                <p className="text-xs text-muted-foreground">同步刪除 Google Sheets 資料且不自動回補庫存。</p>
+              </div>
+              <Button
+                type="button"
+                variant="destructive"
+                className="h-11 sm:h-9"
+                onClick={handleDelete}
+                disabled={isDeleting || Boolean(activeOrder.operation_pending) || activeOrder.can_manage === false}
+              >
+                <Trash className="mr-1.5 h-4 w-4" />
+                刪除訂單
+              </Button>
             </div>
-            <Button
-              type="button"
-              variant="destructive"
-              className="h-11 sm:h-9"
-              onClick={handleDelete}
-              disabled={isDeleting || Boolean(activeOrder.operation_pending) || activeOrder.can_manage === false}
-            >
-              <Trash className="mr-1.5 h-4 w-4" />
-              刪除訂單
-            </Button>
           </div>
-        </div>
+        )}
       </div>
 
       {/* 精簡底部操作列（手機雙鈕並排不擠壓） */}
@@ -420,8 +418,10 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
       <ModalDescription className="sr-only">調整訂單商品數量與項目</ModalDescription>
       <OrderItemEditor
         inline
-        availableProducts={activeOrder.price_options || []}
+        availableProducts={activeOrder.price_options?.length ? activeOrder.price_options : d1CatalogProducts}
         deliveryMethod={activeOrder.deliveryMethod}
+        orderType={activeOrder.order_type}
+        adjustmentCents={activeOrder.adjustment_cents}
         items={activeOrder.items}
         open={isEditingItems}
         onClose={() => setIsEditingItems(false)}

@@ -65,7 +65,10 @@ interface Action {
   action: string;
   label: string;
   reason: string;
+  disabled?: boolean;
 }
+
+const D1_SUBMITTING_WAIT_MS = 10 * 60 * 1000;
 
 interface CardProps {
   busy: boolean;
@@ -86,7 +89,7 @@ function PendingCard({ title, orderId, actions, busy, onChoose }: {
       <p>{primary?.reason ?? '找不到對應的訂單，請先核對訂單表。系統不會自動重建或回補庫存。'}</p>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
         {primary && (
-          <Button className="h-11" disabled={busy} onClick={() => onChoose(primary)}>
+          <Button className="h-11" disabled={busy || Boolean(primary.disabled)} onClick={() => onChoose(primary)}>
             {primary.label}
           </Button>
         )}
@@ -128,10 +131,27 @@ export function ManagementCard({ item, busy, requestAction }: CardProps & { item
 
 function checkoutActions(item: Checkout): Action[] {
   if (!item.primary_present) {
-    return item.phase === 'order_written' ? [{
-      action: 'close_missing_primary', label: '核對舊紀錄並結案',
-      reason: '訂單表找不到這筆訂單，可能已被刪除。請先查舊紀錄，系統不會自動重建或回補庫存。',
-    }] : [];
+    if (item.phase === 'order_written') {
+      return [{
+        action: 'close_missing_primary', label: '核對舊紀錄並結案',
+        reason: '訂單表找不到這筆訂單，可能已被刪除。請先查舊紀錄，系統不會自動重建或回補庫存。',
+      }];
+    }
+    if (item.phase === 'd1_submitting') {
+      const createdTs = Date.parse(item.created_at || '');
+      const waitRemainingMs = Number.isFinite(createdTs) ? createdTs + D1_SUBMITTING_WAIT_MS - Date.now() : 0;
+      const waiting = waitRemainingMs > 0;
+      const remainMin = Math.max(1, Math.ceil(waitRemainingMs / 60000));
+      return [{
+        action: 'close_missing_primary',
+        label: '確認未寫入並結案',
+        disabled: waiting,
+        reason: waiting
+          ? `D1 主庫尚查無此單，為避免仍在寫入途中的競態，需等待送出滿 10 分鐘後才可結案（約剩 ${remainMin} 分鐘）。`
+          : 'D1 主庫找不到這筆下單紀錄，可能送出途中中斷未寫入；請確認後結案，系統不會自動補建單。',
+      }];
+    }
+    return [];
   }
 
   const actions: Action[] = [];

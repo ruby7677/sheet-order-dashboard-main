@@ -39,9 +39,13 @@ function assertWriteReady(c: D1Context): void {
 
 async function clearDashboardCache(env: D1AdminBindings): Promise<void> {
   if (!env.CACHE_KV) return;
-  await env.CACHE_KV.delete(CacheService.generateKey('admin_dashboard_v2')).catch(() => {
-    console.error('d1_dashboard_cache_clear_failed');
-  });
+  await Promise.all(
+    ['admin_dashboard_v2', 'admin_dashboard_v2_d1'].map((key) =>
+      env.CACHE_KV!.delete(CacheService.generateKey(key)).catch(() => {
+        console.error('d1_dashboard_cache_clear_failed');
+      }),
+    ),
+  );
 }
 
 export function d1Fail(c: D1Context, error: unknown): Response {

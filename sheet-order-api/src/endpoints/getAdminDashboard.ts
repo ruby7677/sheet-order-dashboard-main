@@ -10,6 +10,8 @@ import { tryNormalizePhoneIdentity } from '../services/PhoneIdentity';
 import { publicApiError } from '../services/PublicApiError';
 import { safeArrayAccess } from '../types';
 import { countDashboardOrderDates } from '../services/DashboardCalendar';
+import { D1DashboardService } from '../services/D1DashboardService';
+import { isD1OrdersEnabled } from './d1AdminRoutes';
 
 /**
  * 管理員儀表板統計資料 API 端點
@@ -80,25 +82,23 @@ export class GetAdminDashboard extends OpenAPIRoute {
 
 			// 初始化服務
 			const env = c.env;
-			if (!env.GOOGLE_SERVICE_ACCOUNT_KEY || !env.GOOGLE_SHEET_ID) {
+			const d1Enabled = isD1OrdersEnabled(env);
+			if (d1Enabled) {
+				if (!env.CATALOG_DB) {
+					throw new ApiError(503, '訂單資料庫尚未配置', 'ORDER_STORAGE_MISSING');
+				}
+			} else if (!env.GOOGLE_SERVICE_ACCOUNT_KEY || !env.GOOGLE_SHEET_ID) {
 				throw new ApiError(503, '訂單資料服務尚未配置', 'GOOGLE_SHEETS_NOT_CONFIGURED');
 			}
-			const sheetNames = getSheetNames(env);
-			const sheetsService = new OrderSheets(
-				env.GOOGLE_SERVICE_ACCOUNT_KEY,
-				env.GOOGLE_SHEET_ID,
-				sheetNames.orders
-			);
-			const cacheService = new CacheService(
-				env.CACHE_KV,
-				parseInt(env.CACHE_DURATION || '15')
-			);
+			const cacheService = env.CACHE_KV
+				? new CacheService(env.CACHE_KV, parseInt(env.CACHE_DURATION || '15'))
+				: null;
 
-			// 檢查快取
-			const cacheKey = CacheService.generateKey('admin_dashboard_v2');
+			// 檢查快取（D1 與 Sheets 分鍵隔離，避免切換或回退後讀到另一來源快取）
+			const cacheKey = CacheService.generateKey(d1Enabled ? 'admin_dashboard_v2_d1' : 'admin_dashboard_v2');
 			let cachedData: any = null;
 
-			if (!forceRefresh) {
+			if (!forceRefresh && cacheService) {
 				cachedData = await cacheService.get(cacheKey);
 				if (cachedData) {
 					c.header('X-Cache', 'HIT');
@@ -120,8 +120,19 @@ export class GetAdminDashboard extends OpenAPIRoute {
 				c.header('X-Cache-Refresh', 'Forced');
 			}
 
-			// 從 Google Sheets 獲取統計資料
-			const dashboardStats = await this.getDashboardStatsFromSheet(sheetsService, sheetNames.customers);
+			// 依模式從 D1 或 Google Sheets 獲取統計資料
+			let dashboardStats: DashboardStats;
+			if (d1Enabled) {
+				dashboardStats = await new D1DashboardService(env.CATALOG_DB!).getDashboardStats();
+			} else {
+				const sheetNames = getSheetNames(env);
+				const sheetsService = new OrderSheets(
+					env.GOOGLE_SERVICE_ACCOUNT_KEY!,
+					env.GOOGLE_SHEET_ID!,
+					sheetNames.orders
+				);
+				dashboardStats = await this.getDashboardStatsFromSheet(sheetsService, sheetNames.customers);
+			}
 
 			// 準備回應資料
 			const response = {
@@ -132,7 +143,9 @@ export class GetAdminDashboard extends OpenAPIRoute {
 			};
 
 			// 更新快取（快取時間較短，5分鐘）
-			await cacheService.set(cacheKey, response, 300);
+			if (cacheService) {
+				await cacheService.set(cacheKey, response, 300);
+			}
 
 			c.header('X-Response-Time', `${Date.now() - startTime}ms`);
 			return c.json(response);
@@ -142,9 +155,12 @@ export class GetAdminDashboard extends OpenAPIRoute {
 			if (error instanceof OrderConflict) {
 				return c.json({ success: false, code: error.code, message: error.message }, error.status as 400 | 403 | 404 | 409 | 503);
 			}
+			const fallbackMsg = isD1OrdersEnabled(c.env)
+				? '無法從訂單資料庫獲取儀表板統計資料'
+				: '無法從 Google Sheets 獲取儀表板統計資料';
 			const publicError = error instanceof ApiError
-				? publicApiError(error, '無法從 Google Sheets 獲取儀表板統計資料')
-				: { status: 500, code: 'ADMIN_DASHBOARD_READ_FAILED', message: '無法從 Google Sheets 獲取儀表板統計資料' };
+				? publicApiError(error, fallbackMsg)
+				: { status: 500, code: 'ADMIN_DASHBOARD_READ_FAILED', message: fallbackMsg };
 			const errorResponse = {
 				success: false,
 				code: publicError.code,

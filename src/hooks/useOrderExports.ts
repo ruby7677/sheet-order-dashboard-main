@@ -6,14 +6,20 @@ import type { FilterCriteria } from '@/types/filters';
 
 export function useOrderExports(selected: string[], filters: FilterCriteria) {
   const { toast } = useToast();
+  const resolveSelectedOrders = async () => {
+    const scopeFilters = filters.lifecycle && filters.lifecycle !== 'active'
+      ? { lifecycle: filters.lifecycle }
+      : undefined;
+    const orders = await fetchOrders(scopeFilters);
+    return orders.filter((order) => selected.includes(order.id));
+  };
   const handleDownloadQuickStoreXlsx = async () => {
     if (selected.length === 0) {
       toast({ title: '提示', description: '請勾選要匯出的訂單' });
       return;
     }
     try {
-      const allOrders = await fetchOrders();
-      const selectedOrders = allOrders.filter((order) => selected.includes(order.id));
+      const selectedOrders = await resolveSelectedOrders();
       if (selectedOrders.length === 0) {
         toast({ title: '提示', description: '請勾選要匯出的訂單' });
         return;
@@ -37,8 +43,7 @@ export function useOrderExports(selected: string[], filters: FilterCriteria) {
       return;
     }
     try {
-      const allOrders = await fetchOrders(filters);
-      const selectedOrders = allOrders.filter((order) => selected.includes(order.id));
+      const selectedOrders = await resolveSelectedOrders();
       if (selectedOrders.length === 0) {
         printWindow.close();
         toast({ title: '提示', description: '請選擇要列印的訂單' });
@@ -57,8 +62,7 @@ export function useOrderExports(selected: string[], filters: FilterCriteria) {
       return;
     }
     try {
-      const allOrders = await fetchOrders();
-      const selectedOrders = allOrders.filter((order) => selected.includes(order.id));
+      const selectedOrders = await resolveSelectedOrders();
       if (selectedOrders.length === 0) {
         toast({ title: '提示', description: '請勾選要匯出的訂單' });
         return;

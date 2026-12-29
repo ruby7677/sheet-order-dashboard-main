@@ -105,8 +105,16 @@ export async function loadStatsByCustomerIds(db: D1Database, customerIds: string
   return map;
 }
 
-export async function loadCustomerGlobalMeta(db: D1Database): Promise<{ invalid_phone_count: number; exact_revenue_since: string | null }> {
-  const [invalidRes, sinceRes] = await Promise.all([
+export interface CustomerGlobalMeta {
+  linked_customer_count: number;
+  invalid_phone_count: number;
+  exact_revenue_since: string | null;
+  purchase_count_buckets: { '1': number; '2-5': number; '5+': number };
+}
+
+export async function loadCustomerGlobalMeta(db: D1Database): Promise<CustomerGlobalMeta> {
+  const [linkedRes, invalidRes, sinceRes, bucketRes] = await Promise.all([
+    db.prepare('SELECT COUNT(*) AS cnt FROM customers').first<{ cnt: number }>(),
     db.prepare('SELECT COUNT(*) AS cnt FROM orders WHERE customer_id IS NULL').first<{ cnt: number }>(),
     db
       .prepare(
@@ -115,10 +123,34 @@ export async function loadCustomerGlobalMeta(db: D1Database): Promise<{ invalid_
          WHERE order_type = 'normal' AND status != '取消訂單' AND created_at_precision != 'unknown'`,
       )
       .first<{ since: string | null }>(),
+    db
+      .prepare(
+        `SELECT
+           SUM(CASE WHEN order_cnt = 1 THEN 1 ELSE 0 END) AS b1,
+           SUM(CASE WHEN order_cnt BETWEEN 2 AND 5 THEN 1 ELSE 0 END) AS b2_5,
+           SUM(CASE WHEN order_cnt > 5 THEN 1 ELSE 0 END) AS b5_plus
+         FROM (
+           SELECT c.id,
+             SUM(CASE
+               WHEN (o.order_type = 'normal' AND o.status != '取消訂單')
+                 OR (o.order_type = 'legacy_import' AND o.status IN ('已出貨', 'legacy_status_unknown'))
+               THEN 1 ELSE 0 END) AS order_cnt
+           FROM customers c
+           LEFT JOIN orders o ON o.customer_id = c.id
+           GROUP BY c.id
+         )`,
+      )
+      .first<{ b1: number | null; b2_5: number | null; b5_plus: number | null }>(),
   ]);
   return {
+    linked_customer_count: Number(linkedRes?.cnt ?? 0),
     invalid_phone_count: Number(invalidRes?.cnt ?? 0),
     exact_revenue_since: sinceRes?.since ?? null,
+    purchase_count_buckets: {
+      '1': Number(bucketRes?.b1 ?? 0),
+      '2-5': Number(bucketRes?.b2_5 ?? 0),
+      '5+': Number(bucketRes?.b5_plus ?? 0),
+    },
   };
 }
 
