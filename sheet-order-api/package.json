@@ -13,6 +13,7 @@
     "test:catalog": "node tests/catalog.test.mjs && node tests/deleted-journal-backfill.test.mjs",
     "test:orders-schema": "node --test tests/orders-customers-schema.test.mjs",
     "test:legacy-import": "node --test tests/legacy-snapshot-importer.test.mjs",
+    "test:backup-rollback": "node --test tests/backup-and-rollback-export.test.mjs",
     "test:product-images": "node tests/product-images.test.mjs",
     "deploy:catalog": "wrangler deploy --config wrangler.catalog.jsonc --env production"
   },
