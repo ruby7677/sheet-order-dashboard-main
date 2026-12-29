@@ -17,20 +17,45 @@ const apiCall = (endpoint: string, options: RequestInit = {}): Promise<Response>
   return adminFetch(endpoint, options);
 };
 
-/** Canonicalizes only supported full phone formats; invalid values never match. */
+const TAIWAN_LANDLINE_PATTERNS: ReadonlyArray<RegExp> = [
+  /^2\d{8}$/,
+  /^4\d{7,8}$/,
+  /^37\d{6}$/,
+  /^3\d{7}$/,
+  /^[567]\d{7}$/,
+  /^89\d{6}$/,
+  /^826\d{5}$/,
+  /^836\d{5}$/,
+  /^82\d{6}$/,
+  /^8\d{7}$/,
+];
+
+const normalizeTaiwanNational = (national: string): string | null => {
+  if (/^9\d{8}$/.test(national)) return `+886${national}`;
+  for (const pattern of TAIWAN_LANDLINE_PATTERNS) {
+    if (pattern.test(national)) return `+886${national}`;
+  }
+  return null;
+};
+
+/** Canonicalizes only supported full phone formats (Taiwan mobile/landline & E.164); invalid values never match. */
 export const canonicalizePhone = (phone: string): string | null => {
-  if (typeof phone !== 'string') return null;
+  if (typeof phone !== 'string' || phone.length > 64) return null;
   let value = phone.trim();
-  if (value.startsWith("'")) value = value.slice(1);
+  if (value.startsWith("'")) value = value.slice(1).trim();
+  if (!value || !/^[+0-9\s()-]+$/.test(value)) return null;
   value = value.replace(/[\s\-()]/g, '');
 
-  if (/^09\d{8}$/.test(value)) return `+886${value.slice(1)}`;
-  const taiwanPhone = /^(?:\+886|886|00886)(9\d{8})$/.exec(value);
-  if (taiwanPhone) return `+886${taiwanPhone[1]}`;
-  // +886 is Taiwan's calling code. Reject malformed Taiwanese numbers here
-  // instead of accidentally accepting them as generic international E.164.
-  if (value.startsWith('+886')) return null;
-  return /^\+[1-9]\d{1,14}$/.test(value) ? value : null;
+  if (value.startsWith('+')) {
+    const digits = value.slice(1);
+    if (!/^\d+$/.test(digits)) return null;
+    if (digits.startsWith('886')) return normalizeTaiwanNational(digits.slice(3));
+    return /^[1-9]\d{7,14}$/.test(digits) ? `+${digits}` : null;
+  }
+  if (value.startsWith('00886')) return normalizeTaiwanNational(value.slice(5));
+  if (value.startsWith('886')) return normalizeTaiwanNational(value.slice(3));
+  if (value.startsWith('0')) return normalizeTaiwanNational(value.slice(1));
+  return null;
 };
 
 // 快取機制 

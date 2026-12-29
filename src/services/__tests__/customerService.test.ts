@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import phoneVectors from '../../../sheet-order-api/tests/fixtures/phone-identity-vectors.json';
 import { canonicalizePhone } from '../orderService';
 import {
   fetchCustomers,
@@ -48,14 +49,13 @@ afterEach(() => {
 });
 
 describe('customer service phone identity and loading', () => {
-  it('canonicalizes complete E.164 formats and leaves invalid suffixes unmatched', () => {
-    expect(canonicalizePhone("'09 1234-5678")).toBe('+886912345678');
-    expect(canonicalizePhone('+886 (9) 1234-5678')).toBe('+886912345678');
-    expect(canonicalizePhone('886912345678')).toBe('+886912345678');
-    expect(canonicalizePhone('00886-9-1234-5678')).toBe('+886912345678');
-    expect(canonicalizePhone('+1 (212) 555-1212')).toBe('+12125551212');
-    expect(canonicalizePhone('912345678')).toBeNull();
-    expect(canonicalizePhone('+88691234567')).toBeNull();
+  it('canonicalizes complete E.164 formats (mobile & Taiwan landlines) matching shared vectors', () => {
+    for (const item of phoneVectors.valid) {
+      expect(canonicalizePhone(item.input)).toBe(item.e164);
+    }
+    for (const bad of phoneVectors.invalid) {
+      expect(canonicalizePhone(bad)).toBeNull();
+    }
   });
 
   it('keeps raw source rows while grouping valid phone aliases and isolating invalid rows', async () => {
