@@ -389,3 +389,47 @@ test('P1-1 cron routing, P1-3 failure logging & throw, P2-5 bucket name required
     db.close();
   }
 });
+
+test('single-cron mode (WEEKLY_BACKUP_IN_MIRROR_CRON=1) runs weekly backup once during Sunday 19:00-19:14 UTC and deduplicates', async () => {
+  const db = await createDb();
+  const r2 = createMemoryR2();
+  try {
+    const env = {
+      APP_ENV: 'production',
+      ORDERS_D1_ENABLED: '1',
+      SHEETS_MIRROR_ENABLED: '0',
+      WEEKLY_BACKUP_IN_MIRROR_CRON: '1',
+      ORDER_BACKUPS: r2,
+      ORDER_BACKUPS_BUCKET_NAME: 'lopokao-order-backups',
+      CATALOG_DB: db,
+    };
+
+    // Outside Sunday 19:00 UTC window (Monday 19:00 UTC) -> does not run backup
+    const monTick = await runScheduledJobs(
+      { cron: DEFAULT_MIRROR_CRON },
+      env,
+      { now: new Date('2026-12-28T19:00:00.000Z') },
+    );
+    assert.equal(monTick.backup, undefined);
+    assert.equal(monTick.backup_skipped, undefined);
+
+    // Sunday 19:00 UTC (2026-12-27 is Sunday) -> runs weekly backup
+    const sunTick1 = await runScheduledJobs(
+      { cron: DEFAULT_MIRROR_CRON },
+      env,
+      { now: new Date('2026-12-27T19:00:00.000Z') },
+    );
+    assert.equal(sunTick1.backup.success, true);
+
+    // Next minute (Sunday 19:01 UTC) -> deduplicated by backup_runs
+    const sunTick2 = await runScheduledJobs(
+      { cron: DEFAULT_MIRROR_CRON },
+      env,
+      { now: new Date('2026-12-27T19:01:00.000Z') },
+    );
+    assert.equal(sunTick2.backup, undefined);
+    assert.equal(sunTick2.backup_skipped, 'ALREADY_DONE_OR_RUNNING_THIS_WEEK');
+  } finally {
+    db.close();
+  }
+});

@@ -22,6 +22,7 @@ export interface MirrorAndCronBindings extends MirrorSheetNameEnv {
   ORDER_BACKUPS?: R2Bucket;
   ORDER_BACKUPS_BUCKET_NAME?: string;
   WEEKLY_BACKUP_CRON?: string;
+  WEEKLY_BACKUP_IN_MIRROR_CRON?: string;
 }
 
 type MirrorContext = Context<{ Bindings: MirrorAndCronBindings }>;
@@ -93,11 +94,87 @@ export async function triggerSheetsMirrorSync(c: MirrorContext): Promise<Respons
 export interface ScheduledDispatchResult {
   mirror?: Record<string, unknown>;
   backup?: Record<string, unknown>;
+  backup_skipped?: string;
   unknown_cron?: string;
+}
+
+const WEEKLY_WINDOW_UTC_DAY = 0; // Sunday
+const WEEKLY_WINDOW_UTC_HOUR = 19; // 19:00 UTC = Monday 03:00 Asia/Taipei
+const WEEKLY_WINDOW_MINUTES = 15;
+const RUNNING_LOCK_WINDOW_MS = 10 * 60 * 1000;
+
+async function executeWeeklyBackup(
+  cron: string,
+  env: MirrorAndCronBindings,
+  options: { now?: Date; onAfterBackupTable?: (table: string, attempt: number) => Promise<void> },
+): Promise<Record<string, unknown>> {
+  // P1-3 & P2-5: missing R2 binding or bucket name must log and throw so weekly backup never fails silently.
+  if (!env.ORDER_BACKUPS) {
+    console.error(JSON.stringify({ event: 'weekly_order_backup_missing_binding', cron }));
+    throw new Error('WEEKLY_BACKUP_BUCKET_MISSING');
+  }
+  const bucketName = (env.ORDER_BACKUPS_BUCKET_NAME || '').trim();
+  if (!bucketName) {
+    console.error(JSON.stringify({ event: 'weekly_order_backup_bucket_name_missing', cron }));
+    throw new Error('ORDER_BACKUPS_BUCKET_NAME_REQUIRED');
+  }
+  try {
+    const backup = await runOrderBackup(env.CATALOG_DB, env.ORDER_BACKUPS, {
+      scope: 'weekly_full',
+      now: options.now,
+      bucketName,
+      ...(options.onAfterBackupTable ? { onAfterTableExport: options.onAfterBackupTable as never } : {}),
+    });
+    if (!backup.success) {
+      console.error(JSON.stringify({
+        event: 'weekly_order_backup_failed',
+        run_id: backup.run_id,
+        attempts: backup.attempts,
+        error: (backup.error_message || 'WEEKLY_BACKUP_FAILED').slice(0, 200),
+      }));
+      throw new Error(backup.error_message || 'WEEKLY_BACKUP_FAILED');
+    }
+    return {
+      success: backup.success,
+      run_id: backup.run_id,
+      shard_count: backup.shard_count,
+      size_bytes: backup.size_bytes,
+      attempts: backup.attempts,
+    };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    console.error(JSON.stringify({ event: 'weekly_order_backup_error', message: msg.slice(0, 200) }));
+    throw error;
+  }
+}
+
+function isInWeeklyBackupWindow(now: Date): boolean {
+  return (
+    now.getUTCDay() === WEEKLY_WINDOW_UTC_DAY
+    && now.getUTCHours() === WEEKLY_WINDOW_UTC_HOUR
+    && now.getUTCMinutes() < WEEKLY_WINDOW_MINUTES
+  );
+}
+
+async function hasWeeklyBackupCompletedOrRunning(db: D1Database, now: Date): Promise<boolean> {
+  const sundayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0)).toISOString();
+  const runningCutoff = new Date(now.getTime() - RUNNING_LOCK_WINDOW_MS).toISOString();
+  const existing = await db
+    .prepare(
+      `SELECT id FROM backup_runs
+       WHERE scope = 'weekly_full'
+         AND ((status = 'completed' AND created_at >= ?) OR (status = 'running' AND created_at >= ?))
+       LIMIT 1`,
+    )
+    .bind(sundayStart, runningCutoff)
+    .first<{ id: string }>();
+  return Boolean(existing);
 }
 
 /**
  * Worker Cron entrypoint: strictly routes weekly R2 backup and mirror ticks by cron expression.
+ * When WEEKLY_BACKUP_IN_MIRROR_CRON='1' (single-cron Free-plan mode), also triggers the weekly R2 backup
+ * during Sunday 19:00-19:14 UTC with D1 backup_runs deduplication so it runs at most once per week.
  * Logs structured non-PII errors on all failures and throws on weekly backup failure so Cron alerts surface.
  */
 export async function runScheduledJobs(
@@ -112,46 +189,9 @@ export async function runScheduledJobs(
   const weeklyCron = (env.WEEKLY_BACKUP_CRON || DEFAULT_WEEKLY_BACKUP_CRON).trim();
   const mirrorCron = (env.SHEETS_MIRROR_CRON || DEFAULT_MIRROR_CRON).trim();
 
-  if (cron === weeklyCron) {
-    // P1-3 & P2-5: missing R2 binding or bucket name must log and throw so weekly backup never fails silently.
-    if (!env.ORDER_BACKUPS) {
-      console.error(JSON.stringify({ event: 'weekly_order_backup_missing_binding', cron }));
-      throw new Error('WEEKLY_BACKUP_BUCKET_MISSING');
-    }
-    const bucketName = (env.ORDER_BACKUPS_BUCKET_NAME || '').trim();
-    if (!bucketName) {
-      console.error(JSON.stringify({ event: 'weekly_order_backup_bucket_name_missing', cron }));
-      throw new Error('ORDER_BACKUPS_BUCKET_NAME_REQUIRED');
-    }
-    try {
-      const backup = await runOrderBackup(env.CATALOG_DB, env.ORDER_BACKUPS, {
-        scope: 'weekly_full',
-        now: options.now,
-        bucketName,
-        ...(options.onAfterBackupTable ? { onAfterTableExport: options.onAfterBackupTable as never } : {}),
-      });
-      if (!backup.success) {
-        console.error(JSON.stringify({
-          event: 'weekly_order_backup_failed',
-          run_id: backup.run_id,
-          attempts: backup.attempts,
-          error: (backup.error_message || 'WEEKLY_BACKUP_FAILED').slice(0, 200),
-        }));
-        throw new Error(backup.error_message || 'WEEKLY_BACKUP_FAILED');
-      }
-      result.backup = {
-        success: backup.success,
-        run_id: backup.run_id,
-        shard_count: backup.shard_count,
-        size_bytes: backup.size_bytes,
-        attempts: backup.attempts,
-      };
-      return result;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error(JSON.stringify({ event: 'weekly_order_backup_error', message: msg.slice(0, 200) }));
-      throw error;
-    }
+  if (cron === weeklyCron && weeklyCron !== mirrorCron) {
+    result.backup = await executeWeeklyBackup(cron, env, options);
+    return result;
   }
 
   if (cron === mirrorCron) {
@@ -175,6 +215,19 @@ export async function runScheduledJobs(
         result.mirror = { status: 'failed', code };
       }
     }
+
+    if (env.WEEKLY_BACKUP_IN_MIRROR_CRON === '1') {
+      const now = options.now ?? (typeof event.scheduledTime === 'number' ? new Date(event.scheduledTime) : new Date());
+      if (isInWeeklyBackupWindow(now)) {
+        const alreadyHandled = await hasWeeklyBackupCompletedOrRunning(env.CATALOG_DB, now);
+        if (alreadyHandled) {
+          result.backup_skipped = 'ALREADY_DONE_OR_RUNNING_THIS_WEEK';
+        } else {
+          result.backup = await executeWeeklyBackup(cron, env, { ...options, now });
+        }
+      }
+    }
+
     return result;
   }
 

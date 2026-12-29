@@ -12,6 +12,7 @@ declare global { interface Env {
   ORDER_SHEET_NAME?: string;
   CUSTOMER_SHEET_NAME?: string;
   WEEKLY_BACKUP_CRON?: string;
+  WEEKLY_BACKUP_IN_MIRROR_CRON?: string;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUDIENCE?: string;
   ADMIN_EMAILS?: string;

@@ -28,7 +28,8 @@
     "SHEETS_MIRROR_ENABLED": "0",
     "ORDER_BACKUPS_BUCKET_NAME": "lopokao-order-backups",
     "SHEETS_MIRROR_CRON": "* * * * *",
-    "WEEKLY_BACKUP_CRON": "0 19 * * SUN"
+    "WEEKLY_BACKUP_CRON": "0 19 * * SUN",
+    "WEEKLY_BACKUP_IN_MIRROR_CRON": "1"
   },
   "kv_namespaces": [
     {
@@ -43,7 +44,7 @@
       "workers_dev": false,
       "preview_urls": false,
       "triggers": {
-        "crons": ["* * * * *", "0 19 * * SUN"]
+        "crons": ["* * * * *"]
       },
       "kv_namespaces": [
         {
@@ -89,7 +90,8 @@
         "SHEETS_MIRROR_ENABLED": "0",
         "ORDER_BACKUPS_BUCKET_NAME": "lopokao-order-backups",
         "SHEETS_MIRROR_CRON": "* * * * *",
-        "WEEKLY_BACKUP_CRON": "0 19 * * SUN"
+        "WEEKLY_BACKUP_CRON": "0 19 * * SUN",
+        "WEEKLY_BACKUP_IN_MIRROR_CRON": "1"
       },
       "d1_databases": [
         {

@@ -91,6 +91,7 @@ export interface Env {
 	ORDER_SHEET_NAME?: string;
 	CUSTOMER_SHEET_NAME?: string;
 	WEEKLY_BACKUP_CRON?: string;
+	WEEKLY_BACKUP_IN_MIRROR_CRON?: string;
 	GOOGLE_SHEET_ID?: string;
 	GOOGLE_SERVICE_ACCOUNT_KEY?: string;
 	APP_ENV?: string;
