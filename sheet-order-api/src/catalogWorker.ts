@@ -2,6 +2,8 @@ import {z}from 'zod';
 import {Hono} from 'hono';
 import {bodyLimit} from 'hono/body-limit';
 import {CatalogService,CatalogError,visibleProducts} from './services/CatalogService';
+import {CatalogOrderService} from './services/CatalogOrderService';
+import {CatalogOrderError} from './services/CatalogOrderSchemas';
 import {OrderConflict} from './services/OrderContract';
 import {safeOperationsPaginationError} from './services/OperationsPagination';
 import {verifyServiceRequest} from './security/serviceAuth';
@@ -14,7 +16,10 @@ import {findLatestSharedVersion} from './services/StoreCatalogEdge';
 const app=new Hono<{Bindings:Env}>();
 app.use('*',bodyLimit({maxSize:32768,onError:c=>c.json({success:false,message:'請求過大'},413)}));
 app.use('*',async(c,next)=>{c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');await next();});
-app.onError((e,c)=>c.json({success:false,message:e instanceof CatalogError?e.message:'設定服務暫時無法使用'},e instanceof CatalogError?e.status:503));
+app.onError((e,c)=>{
+ if(e instanceof CatalogOrderError)return c.json({success:false,code:e.code,message:e.message},e.status);
+ return c.json({success:false,message:e instanceof CatalogError?e.message:'設定服務暫時無法使用'},e instanceof CatalogError?e.status:503);
+});
 app.get('/public/catalog',async c=>{const s=await new CatalogService(c.env.CATALOG_DB!).snapshot();const delivery=structuredClone(s.delivery);delete delivery.delivery_period.updated_by;return c.json({success:true,data:{products:visibleProducts(s.products),delivery},revision:s.revision});});
 // Same day format as api/catalog_version.php (Asia/Taipei, Y-m-d) so clients roll over at local midnight.
 const taipeiDay=(now=new Date()):string=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(x=>[x.type,x.value]));return `${p.year}-${p.month}-${p.day}`;};
@@ -51,6 +56,12 @@ app.post('/service/reservations/status',async c=>{const v=z.object({ids:z.array(
 app.post('/service/reserve',async c=>c.json({success:true,data:await new CatalogService(c.env.CATALOG_DB!).reserve(await c.req.json())}));
 app.post('/service/transition',async c=>{const v=await c.req.json<{id:string;fingerprint:string;state:string}>();if(!['submitting','confirmed'].includes(v.state))throw new CatalogError(400,'狀態格式錯誤');await new CatalogService(c.env.CATALOG_DB!).transition(v.id,v.fingerprint,v.state as 'submitting'|'confirmed');return c.json({success:true});});
 app.post('/service/release',async c=>{const v=await c.req.json<{id:string;fingerprint:string}>();await new CatalogService(c.env.CATALOG_DB!).release(v.id,v.fingerprint);return c.json({success:true});});
+const parseJsonBody=async(c:{req:{json:()=>Promise<unknown>}})=>{try{return await c.req.json();}catch{throw new CatalogOrderError(400,'ORDER_INPUT_INVALID','請求 JSON 格式錯誤');}};
+app.post('/service/orders',async c=>c.json({success:true,data:await new CatalogOrderService(c.env.CATALOG_DB!).createOrder(await parseJsonBody(c))}));
+app.post('/service/orders/lookup',async c=>c.json({success:true,data:await new CatalogOrderService(c.env.CATALOG_DB!).lookupOrder(await parseJsonBody(c))}));
+app.post('/service/orders/progress',async c=>c.json({success:true,data:await new CatalogOrderService(c.env.CATALOG_DB!).lookupProgress(await parseJsonBody(c))}));
+app.post('/service/orders/status-batch',async c=>c.json({success:true,data:await new CatalogOrderService(c.env.CATALOG_DB!).statusBatch(await parseJsonBody(c))}));
+app.post('/service/orders/sms-context',async c=>c.json({success:true,data:await new CatalogOrderService(c.env.CATALOG_DB!).smsContext(await parseJsonBody(c))}));
 app.get('/service/shared-stores/latest',async c=>{
  const bucket=(c.env as Env&{SHARED_CVS_STORES?:R2Bucket}).SHARED_CVS_STORES;
  if(!bucket)return c.json({success:false,message:'共享門市儲存空間（R2）尚未設定'},503);
