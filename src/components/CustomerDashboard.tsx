@@ -45,7 +45,7 @@ const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ refreshTrigger = 
             regions: {},
             purchaseCounts: meta.purchaseCountBuckets ?? getCustomerStats(customers).purchaseCounts,
           });
-          setTopRegions([]);
+          setTopRegions(meta.topRegion ? [meta.topRegion] : []);
         } else {
           setD1Meta({ isD1: false, invalidPhoneCount: 0 });
           const customerStats = getCustomerStats(customers);
@@ -75,7 +75,7 @@ const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ refreshTrigger = 
     loading ? '...' : error && !hasLoadedStats ? '—' : value;
 
   const statsGrid = (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-3">
+    <div className={d1Meta.isD1 ? 'grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6 sm:gap-3' : 'grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-3'}>
       <StatCard
         title="總客戶數"
         value={statValue(stats.total)}
@@ -101,12 +101,20 @@ const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ refreshTrigger = 
         dotClassName="bg-[var(--color-status-completed-dot)]"
       />
       <StatCard
-        title={d1Meta.isD1 ? '無效電話紀錄' : `主要地區：${topRegions[0]?.name || '無資料'}`}
-        value={statValue(d1Meta.isD1 ? d1Meta.invalidPhoneCount : (topRegions[0]?.count || 0))}
+        title={`主要地區：${topRegions[0]?.name || '無資料'}`}
+        value={statValue(topRegions[0]?.count || 0)}
         compact
-        className="col-span-2 sm:col-span-1"
+        className={d1Meta.isD1 ? undefined : 'col-span-2 sm:col-span-1'}
         dotClassName="bg-primary"
       />
+      {d1Meta.isD1 && (
+        <StatCard
+          title="無效電話紀錄"
+          value={statValue(d1Meta.invalidPhoneCount)}
+          compact
+          dotClassName="bg-amber-500"
+        />
+      )}
     </div>
   );
 

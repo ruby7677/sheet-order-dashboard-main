@@ -451,4 +451,30 @@ describe('Phase 3B D1 UI components (real backend contract)', () => {
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
     expect(container.firstChild).toBeNull();
   });
+
+  it('renders SheetsMirrorBadge menu variant for mobile more menu', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResp(200, {
+        success: true,
+        enabled: true,
+        data: {
+          desired_version: 2,
+          synced_version: 2,
+          pending: false,
+          lease_active: false,
+          lease_until: null,
+          last_synced_at: '2026-12-29T08:41:13.000Z',
+          last_row_count: 28,
+          last_error: '',
+          consecutive_failures: 0,
+          next_retry_at: null,
+        },
+      }),
+    );
+
+    render(<SheetsMirrorBadge variant="menu" />);
+    await waitFor(() => expect(screen.getByTestId('sheets-mirror-badge-menu')).toBeInTheDocument());
+    expect(screen.getByText(/Sheets 已同步（28 筆/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /立即同步 Sheets/ })).toBeInTheDocument();
+  });
 });

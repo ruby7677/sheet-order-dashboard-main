@@ -22,6 +22,7 @@ import { FilterCriteria } from '@/types/filters';
 import { getDeliveryPeriodRange } from '@/utils/deliveryPeriod';
 import { countActiveOrderFilters, isMeaningfulFilterValue } from '@/utils/orderFilterUtils';
 import { cn } from '@/lib/utils';
+import SheetsMirrorBadge from './SheetsMirrorBadge';
 
 interface OrderCopilotQuickBarProps {
   filters: FilterCriteria;
@@ -267,6 +268,8 @@ export const OrderActiveFilterChips: React.FC<OrderActiveFilterChipsProps> = ({
 interface OrderMobileMoreMenuProps {
   duplicateCount: number;
   selectedCount: number;
+  isD1Mode?: boolean;
+  mirrorRefreshTrigger?: number;
   onDuplicateOrdersClick: () => void;
   onPrintSelected: () => void;
   onDownloadBlackCatXls: () => void;
@@ -274,11 +277,13 @@ interface OrderMobileMoreMenuProps {
 }
 
 /**
- * 手機端「⋯ 更多」收合動作選單：將黑貓／7-11 匯出、列印與重複檢查收起釋放首屏空間
+ * 手機端「⋯ 更多」收合動作選單：將黑貓／7-11 匯出、列印、重複檢查與鏡像狀態收起釋放首屏空間
  */
 export const OrderMobileMoreMenu: React.FC<OrderMobileMoreMenuProps> = ({
   duplicateCount,
   selectedCount,
+  isD1Mode = false,
+  mirrorRefreshTrigger = 0,
   onDuplicateOrdersClick,
   onPrintSelected,
   onDownloadBlackCatXls,
@@ -305,7 +310,7 @@ export const OrderMobileMoreMenu: React.FC<OrderMobileMoreMenuProps> = ({
         )}
       </Button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" className="w-56">
+    <DropdownMenuContent align="end" className="w-64">
       <DropdownMenuLabel>匯出、列印與檢查</DropdownMenuLabel>
       <DropdownMenuSeparator />
       <DropdownMenuItem className="min-h-11 cursor-pointer gap-2" onClick={onDuplicateOrdersClick}>
@@ -325,6 +330,14 @@ export const OrderMobileMoreMenu: React.FC<OrderMobileMoreMenuProps> = ({
         <Download className="h-4 w-4 text-green-600 dark:text-emerald-400" />
         <span>匯出 7-11 快速到店單</span>
       </DropdownMenuItem>
+      {isD1Mode && (
+        <>
+          <DropdownMenuSeparator />
+          <div className="px-2 py-1.5">
+            <SheetsMirrorBadge variant="menu" refreshTrigger={mirrorRefreshTrigger} />
+          </div>
+        </>
+      )}
     </DropdownMenuContent>
   </DropdownMenu>
 );

@@ -316,6 +316,8 @@ const Index: React.FC<{ initialMode?: PageMode }> = ({ initialMode = 'orders' })
                 <OrderMobileMoreMenu
                   duplicateCount={duplicateCount}
                   selectedCount={selected.length}
+                  isD1Mode={ordersD1Meta.isD1}
+                  mirrorRefreshTrigger={dashboardRefreshTrigger}
                   onDuplicateOrdersClick={handleDuplicateOrdersClick}
                   onPrintSelected={() => void handlePrintSelected()}
                   onDownloadBlackCatXls={() => void handleDownloadBlackCatXls()}

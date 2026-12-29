@@ -174,23 +174,28 @@ export class D1CustomerService {
 
     return {
       tab,
-      data: pageRows.map((c) => ({
-        id: c.id,
-        revision: c.revision,
-        normalized_phone: c.normalized_phone,
-        display_phone: c.display_phone,
-        phone: c.display_phone,
-        latest_name: c.latest_name,
-        name: c.latest_name,
-        contact_method: c.contact_method,
-        social_account: c.social_account,
-        line_user_id: c.line_user_id,
-        tags: parseCustomerTags(c.tags),
-        internal_note: c.internal_note,
-        created_at: c.created_at,
-        updated_at: c.updated_at,
-        stats: buildCustomerStats(statsMap.get(c.id)),
-      })),
+      data: pageRows.map((c) => {
+        const st = statsMap.get(c.id);
+        return {
+          id: c.id,
+          revision: c.revision,
+          normalized_phone: c.normalized_phone,
+          display_phone: c.display_phone,
+          phone: c.display_phone,
+          latest_name: c.latest_name,
+          name: c.latest_name,
+          address: st?.latest_address ?? '',
+          deliveryMethod: st?.latest_delivery_method ?? '',
+          contact_method: c.contact_method,
+          social_account: c.social_account,
+          line_user_id: c.line_user_id,
+          tags: parseCustomerTags(c.tags),
+          internal_note: c.internal_note,
+          created_at: c.created_at,
+          updated_at: c.updated_at,
+          stats: buildCustomerStats(st),
+        };
+      }),
       pagination: {
         page_size: pageSize,
         has_more: hasMore,

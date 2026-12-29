@@ -167,8 +167,8 @@ export const D1OrderDetailsDialog: React.FC<{
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
-      <DialogContent className="flex max-h-[90dvh] flex-col gap-0 p-0 sm:max-w-lg">
-        <DialogHeader className="shrink-0 border-b px-5 py-4 text-left">
+      <DialogContent className="flex max-h-[82dvh] flex-col gap-0 p-0 sm:max-w-lg">
+        <DialogHeader className="shrink-0 border-b bg-muted/30 px-5 py-4 pr-12 text-left">
           <DialogTitle>編輯訂單詳情 #{order.orderNumber}</DialogTitle>
           <DialogDescription>僅送出異動欄位；不影響未變更的電話或舊資料。</DialogDescription>
         </DialogHeader>
@@ -329,8 +329,8 @@ export const D1OrderPricingDialog: React.FC<{
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
-      <DialogContent className="flex max-h-[90dvh] flex-col gap-0 p-0 sm:max-w-md">
-        <DialogHeader className="shrink-0 border-b px-5 py-4 text-left">
+      <DialogContent className="flex max-h-[82dvh] flex-col gap-0 p-0 sm:max-w-md">
+        <DialogHeader className="shrink-0 border-b bg-muted/30 px-5 py-4 pr-12 text-left">
           <DialogTitle>核價／人工調價 #{order.orderNumber}</DialogTitle>
           <DialogDescription>調整運費或人工折讓／加價金額（需具核價權限並留存原因）。</DialogDescription>
         </DialogHeader>

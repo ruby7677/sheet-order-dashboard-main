@@ -13,6 +13,7 @@ export interface CustomersMeta {
   linkedCustomerCount: number;
   invalidPhoneCount: number;
   purchaseCountBuckets?: { '1': number; '2-5': number; '5+': number };
+  topRegion?: { name: string; count: number } | null;
   exactRevenueSince: string | null;
   hasMore: boolean;
   nextCursor: string | null;
@@ -193,12 +194,17 @@ function extractD1Meta(result: Record<string, unknown>, tab: 'linked' | 'invalid
   const pag = (result.pagination ?? {}) as { has_more?: boolean; next_cursor?: string | null };
   const hasMore = Boolean(pag.has_more && pag.next_cursor);
   const buckets = result.purchase_count_buckets as { '1': number; '2-5': number; '5+': number } | undefined;
+  const rawTopRegion = result.top_region as { name?: unknown; count?: unknown } | null | undefined;
+  const topRegion = rawTopRegion && typeof rawTopRegion.name === 'string' && typeof rawTopRegion.count === 'number'
+    ? { name: rawTopRegion.name, count: rawTopRegion.count }
+    : null;
   return {
     isD1: true,
     tab,
     linkedCustomerCount: Number(result.linked_customer_count ?? (Array.isArray(result.data) ? result.data.length : 0)),
     invalidPhoneCount: Number(result.invalid_phone_count ?? 0),
     ...(buckets ? { purchaseCountBuckets: buckets } : {}),
+    topRegion,
     exactRevenueSince: typeof result.exact_revenue_since === 'string' ? result.exact_revenue_since : null,
     hasMore,
     nextCursor: hasMore ? String(pag.next_cursor) : null,

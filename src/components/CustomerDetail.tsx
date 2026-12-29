@@ -46,7 +46,7 @@ const CustomerDetail: React.FC<CustomerDetailProps> = ({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 space-y-6 overflow-y-auto overscroll-contain py-2 [overflow-wrap:anywhere]">
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain pb-6 pr-1 pt-2 [overflow-wrap:anywhere]">
           {isD1LinkedCustomer ? (
             <D1CustomerDetailPanel customerId={customer.id} onUpdated={onCustomerUpdated} />
           ) : (

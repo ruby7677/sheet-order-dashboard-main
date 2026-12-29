@@ -37,6 +37,17 @@ export interface CustomerStatsRow {
   reship_order_count: number;
   exact_revenue_cents: number;
   last_order_at: string | null;
+  latest_address?: string;
+  latest_delivery_method?: string;
+}
+
+export function extractCustomerRegion(address: string): string | null {
+  const cleaned = address.trim().replace(/^\d{3,6}\s*/, '');
+  if (!cleaned) return null;
+  const cityMatch = cleaned.match(/^(.{1,6}?[市縣])/);
+  if (cityMatch?.[1]) return cityMatch[1].replace(/^台/, '臺');
+  const districtMatch = cleaned.match(/^(.{1,6}?[鄉鎮市區])/);
+  return districtMatch?.[1] ?? null;
 }
 
 interface CustomerOrdersCursor {
@@ -101,6 +112,26 @@ export async function loadStatsByCustomerIds(db: D1Database, customerIds: string
       .bind(...chunk)
       .all<CustomerStatsRow>();
     for (const row of res.results) map.set(row.customer_id, row);
+    const addrRes = await db
+      .prepare(
+        `SELECT o.customer_id, o.delivery_address, o.delivery_method
+         FROM orders o
+         INNER JOIN (
+           SELECT customer_id, MAX(created_at || '|' || id) AS latest_key
+           FROM orders
+           WHERE customer_id IN (${slots}) AND trim(delivery_address) != ''
+           GROUP BY customer_id
+         ) l ON l.customer_id = o.customer_id AND (o.created_at || '|' || o.id) = l.latest_key`,
+      )
+      .bind(...chunk)
+      .all<{ customer_id: string; delivery_address: string; delivery_method: string }>();
+    for (const a of addrRes.results) {
+      const existing = map.get(a.customer_id);
+      if (existing) {
+        existing.latest_address = a.delivery_address;
+        existing.latest_delivery_method = a.delivery_method;
+      }
+    }
   }
   return map;
 }
@@ -110,10 +141,11 @@ export interface CustomerGlobalMeta {
   invalid_phone_count: number;
   exact_revenue_since: string | null;
   purchase_count_buckets: { '1': number; '2-5': number; '5+': number };
+  top_region: { name: string; count: number } | null;
 }
 
 export async function loadCustomerGlobalMeta(db: D1Database): Promise<CustomerGlobalMeta> {
-  const [linkedRes, invalidRes, sinceRes, bucketRes] = await Promise.all([
+  const [linkedRes, invalidRes, sinceRes, bucketRes, addrRes] = await Promise.all([
     db.prepare('SELECT COUNT(*) AS cnt FROM customers').first<{ cnt: number }>(),
     db.prepare('SELECT COUNT(*) AS cnt FROM orders WHERE customer_id IS NULL').first<{ cnt: number }>(),
     db
@@ -141,7 +173,28 @@ export async function loadCustomerGlobalMeta(db: D1Database): Promise<CustomerGl
          )`,
       )
       .first<{ b1: number | null; b2_5: number | null; b5_plus: number | null }>(),
+    db
+      .prepare(
+        `SELECT o.delivery_address AS addr
+         FROM orders o
+         INNER JOIN (
+           SELECT customer_id, MAX(created_at || '|' || id) AS latest_key
+           FROM orders
+           WHERE customer_id IS NOT NULL AND trim(delivery_address) != ''
+           GROUP BY customer_id
+         ) l ON l.customer_id = o.customer_id AND (o.created_at || '|' || o.id) = l.latest_key`,
+      )
+      .all<{ addr: string }>(),
   ]);
+  const regionCounts = new Map<string, number>();
+  for (const row of addrRes.results) {
+    const region = extractCustomerRegion(row.addr || '');
+    if (region) regionCounts.set(region, (regionCounts.get(region) ?? 0) + 1);
+  }
+  let topRegion: { name: string; count: number } | null = null;
+  for (const [name, count] of regionCounts.entries()) {
+    if (!topRegion || count > topRegion.count) topRegion = { name, count };
+  }
   return {
     linked_customer_count: Number(linkedRes?.cnt ?? 0),
     invalid_phone_count: Number(invalidRes?.cnt ?? 0),
@@ -151,6 +204,7 @@ export async function loadCustomerGlobalMeta(db: D1Database): Promise<CustomerGl
       '2-5': Number(bucketRes?.b2_5 ?? 0),
       '5+': Number(bucketRes?.b5_plus ?? 0),
     },
+    top_region: topRegion,
   };
 }
 

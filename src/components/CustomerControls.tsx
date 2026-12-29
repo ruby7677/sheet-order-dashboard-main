@@ -49,7 +49,7 @@ export default function CustomerControls({
       filtersComponent={<CustomerFilters value={filters} onFilterChange={onChange} refreshTrigger={refreshTrigger} isD1Mode={isD1Mode} />}
       quickBar={
         <div className="space-y-2">
-          <QuickSearch key={resetKey} label="快速搜尋客戶" placeholder="快搜姓名、電話或地址（按 / 聚焦）"
+          <QuickSearch key={resetKey} label="快速搜尋客戶" placeholder="搜尋姓名、電話或地址"
             value={filters.search ?? ''} onSearch={search => onChange({ search })} />
           {isD1Mode && (
             <div role="tablist" aria-label="客戶分頁" className="flex flex-wrap items-center gap-1.5">

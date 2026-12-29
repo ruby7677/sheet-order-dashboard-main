@@ -291,12 +291,14 @@ test('Phase 3B review guards: exact pricing respects allow_total_change=false, t
     assert.equal(confirmBody.amount_state, 'exact');
     assert.equal(confirmBody.total_cents, 40000);
 
-    // 3) GET /api/customers returns full linked_customer_count and purchase_count_buckets (P1-5)
+    // 3) GET /api/customers returns full linked_customer_count, purchase_count_buckets, top_region, and latest address
     const custRes = await api(env, 'readonly', '/api/customers?page_size=1');
     assert.equal(custRes.status, 200);
     const custBody = await custRes.json();
     assert.equal(custBody.linked_customer_count, 1);
     assert.deepEqual(custBody.purchase_count_buckets, { '1': 1, '2-5': 0, '5+': 0 });
+    assert.ok(custBody.top_region && typeof custBody.top_region.name === 'string' && custBody.top_region.count >= 1);
+    assert.ok(typeof custBody.data[0].address === 'string' && custBody.data[0].address.length > 0);
   } finally {
     db.close();
   }

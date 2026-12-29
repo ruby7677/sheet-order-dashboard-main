@@ -11,6 +11,7 @@ import { useToast } from '@/hooks/use-toast';
 
 interface SheetsMirrorBadgeProps {
   refreshTrigger?: number;
+  variant?: 'inline' | 'menu';
 }
 
 const formatTaipeiShort = (iso: string | null): string => {
@@ -27,7 +28,10 @@ const formatTaipeiShort = (iso: string | null): string => {
   });
 };
 
-const SheetsMirrorBadge: React.FC<SheetsMirrorBadgeProps> = ({ refreshTrigger = 0 }) => {
+const SheetsMirrorBadge: React.FC<SheetsMirrorBadgeProps> = ({
+  refreshTrigger = 0,
+  variant = 'inline',
+}) => {
   const [state, setState] = useState<SheetsMirrorStatusEnvelope | null>(null);
   const [syncing, setSyncing] = useState(false);
   const { toast } = useToast();
@@ -92,6 +96,34 @@ const SheetsMirrorBadge: React.FC<SheetsMirrorBadgeProps> = ({ refreshTrigger = 
       badgeVariant = 'secondary';
       icon = <CheckCircle2 className="h-3 w-3 text-emerald-600" />;
     }
+  }
+
+  if (variant === 'menu') {
+    return (
+      <div
+        className="space-y-2 rounded-md border bg-muted/30 p-2"
+        data-testid="sheets-mirror-badge-menu"
+        title={data?.last_error ? `上次錯誤：${data.last_error}` : 'Google Sheets 單向唯讀鏡像狀態'}
+      >
+        <div className="flex items-start gap-1.5 text-xs leading-snug text-foreground">
+          <span className="mt-0.5 shrink-0">{icon}</span>
+          <span className="break-words">{label}</span>
+        </div>
+        {state.mirrorEnabled && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9 w-full text-xs"
+            disabled={syncing}
+            onClick={() => void handleSync()}
+          >
+            <RefreshCw className={`mr-1 h-3 w-3 ${syncing ? 'animate-spin' : ''}`} />
+            {syncing ? '同步中…' : '立即同步 Sheets'}
+          </Button>
+        )}
+      </div>
+    );
   }
 
   return (

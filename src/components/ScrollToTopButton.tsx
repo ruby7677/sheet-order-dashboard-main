@@ -62,8 +62,8 @@ const ScrollToTopButton: React.FC<ScrollToTopButtonProps> = ({
       onClick={scrollToTop}
       size="icon"
       className={cn(
-        "fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-30 h-11 w-11 rounded-full shadow-lg md:bottom-6 md:right-6 md:h-12 md:w-12",
-        "bg-primary hover:bg-primary/90 text-primary-foreground",
+        "fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-30 h-11 w-11 rounded-full shadow-lg md:bottom-4 md:right-2.5 md:h-10 md:w-10 xl:right-5",
+        "bg-primary/90 hover:bg-primary text-primary-foreground",
         "transition-all duration-200 ease-out",
         "hover:shadow-xl active:scale-95",
         "border-2 border-white/20",
