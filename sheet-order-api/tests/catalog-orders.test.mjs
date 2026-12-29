@@ -384,6 +384,25 @@ test('lookup, progress, status-batch, and sms-context support Taiwan landlines, 
     );
     assert.equal(smsMissing.status, 404);
     assert.equal((await smsMissing.json()).code, 'ORDER_NOT_FOUND');
+
+    // 5. P2-9: concurrent commit between initial findExistingOrder and readCatalogSnapshot returns reused=true (never ORDER_REJECTED_NOT_COMMITTED)
+    const racedId = crypto.randomUUID();
+    const racedPayload = makeOrderPayload(today, { id: racedId, fingerprint: 'f'.repeat(64), catalog_revision: 1 });
+    const origFind = svc.findExistingOrder.bind(svc);
+    let racedOnce = false;
+    svc.findExistingOrder = async (orderId) => {
+      if (orderId === racedId && !racedOnce) {
+        racedOnce = true;
+        // Simulate first request committing while retry passed initial check
+        const winner = await new CatalogOrderService(db).createOrder({ ...racedPayload, catalog_revision: (await db.prepare('SELECT revision FROM catalog_state WHERE id=1').first()).revision });
+        assert.equal(winner.reused, false);
+        return null;
+      }
+      return origFind(orderId);
+    };
+    const racedRetry = await svc.createOrder(racedPayload);
+    assert.equal(racedRetry.reused, true, 'P2-9: retry seeing stale revision after concurrent commit must return reused=true');
+    assert.equal(racedRetry.order_id, racedId);
   } finally {
     db.close();
   }

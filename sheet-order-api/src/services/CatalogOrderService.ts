@@ -101,13 +101,34 @@ export class CatalogOrderService {
       throw new CatalogOrderError(409, 'ORDER_ID_CONFLICT', '訂單識別碼已存在且內容不符');
     }
 
+    const checkOrReject = async (message: string): Promise<CreateOrderResult> => {
+      // P2-9: re-query orders(id) before emitting ORDER_REJECTED_NOT_COMMITTED so a concurrent commit is returned as reused instead of falsely marked restartable.
+      const raced = await this.findExistingOrder(input.id);
+      if (raced) {
+        if (raced.request_fingerprint && constantTimeEqual(raced.request_fingerprint, input.fingerprint)) {
+          return {
+            reused: true,
+            order_id: raced.id,
+            order_number: raced.order_number,
+            revision: raced.revision,
+            status: raced.status,
+            lifecycle_state: raced.lifecycle_state,
+            total_cents: raced.total_cents ?? 0,
+            created_at: raced.created_at,
+          };
+        }
+        throw new CatalogOrderError(409, 'ORDER_ID_CONFLICT', '訂單識別碼已存在且內容不符');
+      }
+      throw new CatalogOrderError(409, 'ORDER_REJECTED_NOT_COMMITTED', message);
+    };
+
     // Step 2: Read catalog state and enforce write_ready (503, never ORDER_REJECTED_NOT_COMMITTED).
     const snapshot = await this.readCatalogSnapshot();
     if (snapshot.read_only) {
       throw new CatalogOrderError(503, 'SERVICE_NOT_WRITE_READY', '系統目前暫停寫入，請稍後再試');
     }
     if (snapshot.revision !== input.catalog_revision) {
-      throw new CatalogOrderError(409, 'ORDER_REJECTED_NOT_COMMITTED', '商品或日期已更新，請重新確認訂單');
+      return checkOrReject('商品或日期已更新，請重新確認訂單');
     }
 
     const selectedItems: Array<{
@@ -126,7 +147,7 @@ export class CatalogOrderService {
       if (!qty) continue;
       const product = snapshot.products.find((p) => p.id === productId);
       if (!product || !product.is_active || product.stock_status === 'sold_out' || product.stock_quantity < qty) {
-        throw new CatalogOrderError(409, 'ORDER_REJECTED_NOT_COMMITTED', '商品已停售或庫存不足');
+        return checkOrReject('商品已停售或庫存不足');
       }
       const unitPriceCents = Math.round(product.price * 100);
       subtotalCents += unitPriceCents * qty;
