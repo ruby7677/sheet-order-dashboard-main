@@ -135,19 +135,19 @@ export class D1CustomerService {
     if (search) {
       const normalized = tryNormalizePhoneIdentity(search);
       if (normalized) {
-        where.push('(normalized_phone = ? OR instr(lower(latest_name), lower(?)) > 0 OR instr(lower(display_phone), lower(?)) > 0 OR instr(lower(social_account), lower(?)) > 0)');
+        where.push('(c.normalized_phone = ? OR instr(lower(c.latest_name), lower(?)) > 0 OR instr(lower(c.display_phone), lower(?)) > 0 OR instr(lower(c.social_account), lower(?)) > 0)');
         params.push(normalized, search, search, search);
       } else {
-        where.push('(instr(lower(latest_name), lower(?)) > 0 OR instr(lower(display_phone), lower(?)) > 0 OR instr(lower(social_account), lower(?)) > 0)');
+        where.push('(instr(lower(c.latest_name), lower(?)) > 0 OR instr(lower(c.display_phone), lower(?)) > 0 OR instr(lower(c.social_account), lower(?)) > 0)');
         params.push(search, search, search);
       }
     }
     if (tag) {
-      where.push('EXISTS (SELECT 1 FROM json_each(customers.tags) WHERE value = ?)');
+      where.push('EXISTS (SELECT 1 FROM json_each(c.tags) WHERE value = ?)');
       params.push(tag);
     }
     if (cursor) {
-      where.push('(updated_at < ? OR (updated_at = ? AND id < ?))');
+      where.push("(COALESCE(lo.last_order_at, '') < ? OR (COALESCE(lo.last_order_at, '') = ? AND c.id < ?))");
       params.push(cursor.ts, cursor.ts, cursor.id);
     }
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
@@ -155,16 +155,24 @@ export class D1CustomerService {
 
     const res = await this.db
       .prepare(
-        `SELECT id, revision, normalized_phone, display_phone, latest_name,
-                contact_method, social_account, line_user_id, tags, internal_note,
-                created_at, updated_at
-         FROM customers
+        `SELECT c.id, c.revision, c.normalized_phone, c.display_phone, c.latest_name,
+                c.contact_method, c.social_account, c.line_user_id, c.tags, c.internal_note,
+                c.created_at, c.updated_at,
+                COALESCE(lo.last_order_at, '') AS sort_ts
+         FROM customers c
+         LEFT JOIN (
+           SELECT customer_id,
+                  MAX(CASE WHEN created_at_precision != 'unknown' THEN created_at ELSE NULL END) AS last_order_at
+           FROM orders
+           WHERE customer_id IS NOT NULL
+           GROUP BY customer_id
+         ) lo ON lo.customer_id = c.id
          ${whereSql}
-         ORDER BY updated_at DESC, id DESC
+         ORDER BY sort_ts DESC, c.id DESC
          LIMIT ?`,
       )
       .bind(...params)
-      .all<CustomerDbRow>();
+      .all<CustomerDbRow & { sort_ts: string }>();
 
     const fetched = res.results;
     const hasMore = fetched.length > pageSize;
@@ -200,7 +208,7 @@ export class D1CustomerService {
         page_size: pageSize,
         has_more: hasMore,
         next_cursor: hasMore && last
-          ? encodeCursor({ v: 1, tab: 'linked', ts: last.updated_at, id: last.id })
+          ? encodeCursor({ v: 1, tab: 'linked', ts: last.sort_ts, id: last.id })
           : null,
       },
       ...meta,

@@ -291,14 +291,34 @@ test('Phase 3B review guards: exact pricing respects allow_total_change=false, t
     assert.equal(confirmBody.amount_state, 'exact');
     assert.equal(confirmBody.total_cents, 40000);
 
-    // 3) GET /api/customers returns full linked_customer_count, purchase_count_buckets, top_region, and latest address
+    // 3) GET /api/customers ranks ordered customers ahead of newer zero-order contacts and paginates cleanly
+    const contactOnlyId = '44444444-4444-4444-8444-444444444444';
+    const futureTs = '2099-01-01T00:00:00.000Z';
+    await db
+      .prepare(
+        `INSERT INTO customers (
+          id, revision, normalized_phone, display_phone, latest_name,
+          contact_method, social_account, tags, internal_note, created_at, updated_at
+        ) VALUES (?, 1, '+886988000999', '0988000999', '純聯絡人', '', '', '[]', '', ?, ?)`,
+      )
+      .bind(contactOnlyId, futureTs, futureTs)
+      .run();
+
     const custRes = await api(env, 'readonly', '/api/customers?page_size=1');
     assert.equal(custRes.status, 200);
     const custBody = await custRes.json();
-    assert.equal(custBody.linked_customer_count, 1);
+    assert.equal(custBody.linked_customer_count, 2);
     assert.deepEqual(custBody.purchase_count_buckets, { '1': 1, '2-5': 0, '5+': 0 });
     assert.ok(custBody.top_region && typeof custBody.top_region.name === 'string' && custBody.top_region.count >= 1);
+    assert.notEqual(custBody.data[0].id, contactOnlyId);
     assert.ok(typeof custBody.data[0].address === 'string' && custBody.data[0].address.length > 0);
+    assert.equal(custBody.pagination.has_more, true);
+
+    const page2Res = await api(env, 'readonly', `/api/customers?page_size=1&cursor=${encodeURIComponent(custBody.pagination.next_cursor)}`);
+    assert.equal(page2Res.status, 200);
+    const page2Body = await page2Res.json();
+    assert.equal(page2Body.data[0].id, contactOnlyId);
+    assert.equal(page2Body.pagination.has_more, false);
   } finally {
     db.close();
   }
