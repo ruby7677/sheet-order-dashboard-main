@@ -239,6 +239,28 @@ describe('OrderService', () => {
       expect(Array.isArray(orders)).toBe(true);
     });
 
+    test('記憶體篩選支援完整 UUID 與前綴搜尋（不分大小寫）', async () => {
+      const uuidOrder: Order = {
+        ...mockOrderData[0],
+        id: 'bf1a63ab-ff14-4222-aa9f-1fd34aa88dee',
+        orderNumber: 'ORD-UUID-1',
+      };
+      const otherOrder: Order = {
+        ...mockOrderData[1],
+        id: '99999999-aaaa-4bbb-8ccc-dddddddddddd',
+        orderNumber: 'ORD-UUID-2',
+      };
+      mockFetch.mockResolvedValueOnce(
+        response(200, orderPage([uuidOrder, otherOrder], null, 2, 'uuid-search-snapshot'))
+      );
+
+      const byFull = await fetchOrders({ search: 'bf1a63ab-ff14-4222-aa9f-1fd34aa88dee' });
+      expect(byFull.map((o) => o.id)).toEqual([uuidOrder.id]);
+
+      const byPrefix = await fetchOrders({ search: 'BF1A63AB' });
+      expect(byPrefix.map((o) => o.id)).toEqual([uuidOrder.id]);
+    });
+
     test('應該正確處理 API 錯誤', async () => {
       // Mock 所有的 API 端點都失敗
       mockFetch.mockRejectedValue(new Error('Network error'));

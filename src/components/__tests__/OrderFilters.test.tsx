@@ -16,7 +16,7 @@ describe('OrderFilters delivery-period shortcuts', () => {
 
     render(<OrderFilters onFilterChange={onFilterChange} />);
 
-    const search = screen.getByPlaceholderText('搜尋訂單編號、姓名或電話');
+    const search = screen.getByPlaceholderText('搜尋訂單編號、識別碼、姓名或電話');
     fireEvent.change(search, { target: { value: 'synthetic-search' } });
     fireEvent.submit(search.closest('form') as HTMLFormElement);
 
@@ -50,7 +50,7 @@ describe('OrderFilters search clear button', () => {
     render(<OrderFilters onFilterChange={onFilterChange} />);
     expect(screen.queryByRole('button', { name: '清除搜尋' })).not.toBeInTheDocument();
 
-    const search = screen.getByPlaceholderText('搜尋訂單編號、姓名或電話') as HTMLInputElement;
+    const search = screen.getByPlaceholderText('搜尋訂單編號、識別碼、姓名或電話') as HTMLInputElement;
     fireEvent.change(search, { target: { value: 'synthetic-search' } });
     fireEvent.submit(search.closest('form') as HTMLFormElement);
     expect(onFilterChange.mock.lastCall?.[0].search).toBe('synthetic-search');

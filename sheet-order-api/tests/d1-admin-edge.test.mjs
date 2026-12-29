@@ -323,3 +323,33 @@ test('Phase 3B review guards: exact pricing respects allow_total_change=false, t
     db.close();
   }
 });
+
+test('orders search matches full UUID and 8-char UUID prefix (case-insensitive)', async () => {
+  const { db, today } = await createSeededDb();
+  const env = makeEnv(db);
+  try {
+    const targetId = 'bf1a63ab-ff14-4222-aa9f-1fd34aa88dee';
+    const created = await createNormalOrder(db, {
+      id: targetId,
+      preferred_date: today,
+      phone: '0912333444',
+      customer_name: 'UUID搜尋測試客',
+      fpChar: 'c',
+    });
+    assert.equal(created.order_id, targetId);
+
+    // Full UUID match
+    const fullRes = await api(env, 'readonly', `/api/orders?search=${encodeURIComponent(targetId)}`);
+    assert.equal(fullRes.status, 200);
+    const fullBody = await fullRes.json();
+    assert.deepEqual(fullBody.data.map((o) => o.id), [targetId]);
+
+    // 8-char uppercase prefix match
+    const prefixRes = await api(env, 'readonly', `/api/orders?search=${encodeURIComponent('BF1A63AB')}`);
+    assert.equal(prefixRes.status, 200);
+    const prefixBody = await prefixRes.json();
+    assert.deepEqual(prefixBody.data.map((o) => o.id), [targetId]);
+  } finally {
+    db.close();
+  }
+});

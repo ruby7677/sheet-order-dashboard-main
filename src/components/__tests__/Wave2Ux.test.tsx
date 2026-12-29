@@ -59,7 +59,7 @@ describe('Wave 2 UX improvements', () => {
     render(<OrderFilters onFilterChange={vi.fn()} hideSearch />);
 
     expect(screen.queryByLabelText('搜尋訂單')).toBeNull();
-    expect(screen.queryByPlaceholderText('搜尋訂單編號、姓名或電話')).toBeNull();
+    expect(screen.queryByPlaceholderText('搜尋訂單編號、識別碼、姓名或電話')).toBeNull();
     expect(screen.getByText('配送／到貨日期區間')).toBeInTheDocument();
   });
 

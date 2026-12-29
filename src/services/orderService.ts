@@ -521,6 +521,7 @@ const filterOrdersInMemory = (orders: Order[], filters: OrderFetchFilters): Orde
     const canonicalPhoneSearch = canonicalizePhone(rawSearch);
     filteredOrders = filteredOrders.filter(
       order =>
+        (order.id && order.id.toLowerCase().includes(searchTerm)) ||
         (order.orderNumber && order.orderNumber.toLowerCase().includes(searchTerm)) ||
         (order.customer.name && order.customer.name.toLowerCase().includes(searchTerm)) ||
         (order.customer.phone && order.customer.phone.toLowerCase().includes(searchTerm)) ||

@@ -199,3 +199,42 @@ describe('OrderDetail item action state', () => {
     expect(screen.getByText('此訂單曾出貨或已取消，依庫存保護規則不可修改商品。')).toBeInTheDocument();
   });
 });
+
+describe('OrderDetail order id display', () => {
+  it('顯示非 generated_id_ 的訂單識別碼並支援一鍵複製', async () => {
+    const uuid = 'bf1a63ab-ff14-4222-aa9f-1fd34aa88dee';
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    render(
+      <OrderDetail
+        order={{ ...order, id: uuid }}
+        open
+        onClose={vi.fn()}
+        onOrderStatusUpdate={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('訂單識別碼：')).toBeInTheDocument();
+    expect(screen.getByText(uuid)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '複製訂單識別碼' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(uuid));
+  });
+
+  it('id 以 generated_id_ 開頭時不顯示訂單識別碼', () => {
+    render(
+      <OrderDetail
+        order={{ ...order, id: 'generated_id_12345' }}
+        open
+        onClose={vi.fn()}
+        onOrderStatusUpdate={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByText('訂單識別碼：')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '複製訂單識別碼' })).not.toBeInTheDocument();
+  });
+});

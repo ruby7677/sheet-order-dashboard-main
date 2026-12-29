@@ -289,7 +289,7 @@ const OrderFilters = forwardRef<OrderFiltersRef, OrderFiltersProps>(({ onFilterC
               <form onSubmit={handleSearch} className="flex gap-1.5">
                 <Input
                   id={searchId}
-                  placeholder="搜尋訂單編號、姓名或電話"
+                  placeholder="搜尋訂單編號、識別碼、姓名或電話"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="h-11 flex-1 text-base sm:h-9 sm:text-sm"

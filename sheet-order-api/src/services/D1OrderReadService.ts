@@ -186,6 +186,7 @@ export class D1OrderReadService {
       if (normalized) {
         where.push(`(
           normalized_phone = ?
+          OR instr(lower(id), lower(?)) > 0
           OR instr(lower(order_number), lower(?)) > 0
           OR instr(lower(legacy_order_number), lower(?)) > 0
           OR instr(lower(customer_name), lower(?)) > 0
@@ -195,10 +196,11 @@ export class D1OrderReadService {
           OR instr(lower(store_id), lower(?)) > 0
           OR instr(lower(store_name), lower(?)) > 0
         )`);
-        params.push(normalized, search, search, search, search, search, search, search, search);
+        params.push(normalized, search, search, search, search, search, search, search, search, search);
       } else {
         where.push(`(
-          instr(lower(order_number), lower(?)) > 0
+          instr(lower(id), lower(?)) > 0
+          OR instr(lower(order_number), lower(?)) > 0
           OR instr(lower(legacy_order_number), lower(?)) > 0
           OR instr(lower(customer_name), lower(?)) > 0
           OR instr(lower(customer_phone), lower(?)) > 0
@@ -207,7 +209,7 @@ export class D1OrderReadService {
           OR instr(lower(store_id), lower(?)) > 0
           OR instr(lower(store_name), lower(?)) > 0
         )`);
-        params.push(search, search, search, search, search, search, search, search);
+        params.push(search, search, search, search, search, search, search, search, search);
       }
     }
 

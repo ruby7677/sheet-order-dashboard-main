@@ -12,7 +12,7 @@ import ConfirmActionDialog from './ConfirmActionDialog';
 import { Order, OrderItem } from '@/types/order';
 import { updateOrderStatus, deleteOrder, updateOrderItems, updateOrderPaymentStatus } from '@/services/orderService';
 import { printOrders } from '@/utils/exportUtils';
-import { Trash, Printer, Edit, Phone } from 'lucide-react';
+import { Trash, Printer, Edit, Phone, Copy } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { isD1Order } from '@/services/d1AdminService';
@@ -105,6 +105,20 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
   const handlePrint = () => {
     if (order && printOrders([currentOrder || order]) === false) {
       toast({ title: '請允許彈出視窗以列印訂單', variant: 'destructive' });
+    }
+  };
+
+  const handleCopyOrderId = async () => {
+    const targetId = (currentOrder || order)?.id;
+    if (!targetId) return;
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(targetId);
+      toast({ title: '已複製訂單識別碼' });
+    } catch {
+      toast({ title: '複製失敗', description: '瀏覽器不支援或未授權剪貼簿，請手動選取複製', variant: 'destructive' });
     }
   };
 
@@ -241,6 +255,23 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
           <StatusBadge status={status} />
         </div>
         <ModalDescription className="text-xs">建立時間：{activeOrder.createdAt || '不明'}</ModalDescription>
+        {activeOrder.id && !activeOrder.id.startsWith('generated_id_') && (
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="shrink-0">訂單識別碼：</span>
+            <span className="font-mono text-xs break-all text-muted-foreground">{activeOrder.id}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6 shrink-0"
+              aria-label="複製訂單識別碼"
+              title="複製訂單識別碼"
+              onClick={handleCopyOrderId}
+            >
+              <Copy className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        )}
       </ModalHeader>
 
       {/* 置頂固定快捷狀態列：點開即改，不必捲到最底端 */}

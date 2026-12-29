@@ -65,7 +65,7 @@ export const OrderCopilotQuickBar: React.FC<OrderCopilotQuickBarProps> = ({
         value={filters.search ?? ''}
         onSearch={(search) => onUpdateFilters({ search })}
         label="快速搜尋訂單"
-        placeholder="快搜訂單編號、姓名或電話（按 / 聚焦）"
+        placeholder="快搜訂單編號、識別碼、姓名或電話（按 / 聚焦）"
       />
 
       {/* 單行橫向可滑快篩膠囊（不折多行、不吃掉首屏） */}
