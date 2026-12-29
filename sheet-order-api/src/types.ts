@@ -82,6 +82,7 @@ export interface Env {
 	PRODUCT_IMAGE_BASE?: string;
 	SHARED_CVS_STORES?: R2Bucket;
 	ORDER_BACKUPS?: R2Bucket;
+	ORDERS_D1_ENABLED?: string;
 	GOOGLE_SHEET_ID?: string;
 	GOOGLE_SERVICE_ACCOUNT_KEY?: string;
 	APP_ENV?: string;

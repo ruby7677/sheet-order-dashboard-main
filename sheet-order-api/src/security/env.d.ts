@@ -4,6 +4,7 @@ declare global { interface Env {
   PRODUCT_IMAGES?: R2Bucket;
   PRODUCT_IMAGE_BASE?: string;
   ORDER_BACKUPS?: R2Bucket;
+  ORDERS_D1_ENABLED?: string;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUDIENCE?: string;
   ADMIN_EMAILS?: string;

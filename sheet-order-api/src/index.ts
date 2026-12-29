@@ -8,6 +8,7 @@ import {manualOrderInputSchema,manualGatewayResultSchema} from './services/Manua
 import {CacheService} from './services/CacheService';
 import {adminPolicy} from './security/adminPolicy';
 import {readOrders,findDuplicateOrders,mutateOrder,deleteBatch,pendingOrders,auditOrders,reconcileOrder,renumberOrders} from './endpoints/orderManagement';
+import {d1ArchiveOrders,d1CreateReshipOrder,d1CustomerOrdersByPhoneOrNext,d1GetCustomerDetail,d1GetOrderDetail,d1ListCustomersOrNext,d1PricingOrder,d1UnarchiveOrder,d1UpdateCustomer,d1UpdateOrderDetails} from './endpoints/d1AdminRoutes';
 import { CatalogService, CatalogError, visibleProducts } from './services/CatalogService';
 import { OrderConflict } from './services/OrderContract';
 import { parseOperationsPageQuery, safeOperationsPaginationError } from './services/OperationsPagination';
@@ -202,6 +203,7 @@ app.delete('/api/orders',mutateOrder('delete'));app.post('/api/delete_order.php'
 app.delete('/api/orders/batch',deleteBatch);app.post('/api/batch_delete_orders.php',deleteBatch);
 app.post('/api/orders/pricing',mutateOrder('pricing'));
 app.post('/api/orders/renumber',renumberOrders);
+app.post('/api/orders/archive',d1ArchiveOrders);
 app.get('/api/orders/pending',pendingOrders);app.post('/api/orders/reconcile',reconcileOrder);
 app.get('/api/checkouts/pending',async c=>{
  let query;
@@ -235,10 +237,21 @@ app.get('/api/checkouts/pending',async c=>{
 app.post('/api/checkouts/reconcile',async c=>{try{const v=checkoutMutationSchema.parse(await c.req.json());const binding=(c.env as Env&{CATALOG_API?:CheckoutServiceBinding}).CATALOG_API;const jwt=c.req.header('Cf-Access-Jwt-Assertion')||'';return c.json({success:true,data:await checkoutGateway(binding,jwt,v)});}catch(error){if(error instanceof z.ZodError)return c.json({success:false,message:'核對操作格式不正確'},400);const failure=checkoutGatewayFailure('reconcile',error);return c.json({success:false,message:'核對結果尚待確認，未自動補寫或重寄',code:failure.code},failure.status);}});
 app.get('/api/checkouts/catalog-health',async c=>{try{const binding=(c.env as Env&{CATALOG_API?:CheckoutServiceBinding}).CATALOG_API;return c.json({success:true,data:await catalogVersionDiagnostic(binding)});}catch(error){const failure=checkoutGatewayFailure('catalog-health',error);return c.json({success:false,message:'商品服務目前無法讀取',code:failure.code},failure.status);}});
 app.get('/api/orders/audit',auditOrders);
+app.get('/api/orders/:id',d1GetOrderDetail);
+app.put('/api/orders/:id/details',d1UpdateOrderDetails);
+app.post('/api/orders/:id/pricing',d1PricingOrder);
+app.post('/api/orders/:id/reship',d1CreateReshipOrder);
+app.post('/api/orders/:id/unarchive',d1UnarchiveOrder);
+app.get('/api/customers',d1ListCustomersOrNext);
+app.get('/api/get_customers_from_sheet.php',d1ListCustomersOrNext);
+app.get('/api/customers/orders',d1CustomerOrdersByPhoneOrNext);
+app.get('/api/get_customer_orders.php',d1CustomerOrdersByPhoneOrNext);
 const openapi = fromHono(app, { docs_url: null, redoc_url: null, openapi_url: null });
 openapi.get('/api/customers', GetCustomersFromSheet);
 openapi.get('/api/customers/orders', GetCustomerOrders);
 openapi.get('/api/admin/dashboard', GetAdminDashboard);
 openapi.get('/api/get_customers_from_sheet.php', GetCustomersFromSheet);
 openapi.get('/api/get_customer_orders.php', GetCustomerOrders);
+app.get('/api/customers/:id',d1GetCustomerDetail);
+app.put('/api/customers/:id',d1UpdateCustomer);
 export default app;
