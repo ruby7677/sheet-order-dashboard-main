@@ -4,8 +4,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import StatusBadge from './StatusBadge';
 import PaymentStatusBadge from './PaymentStatusBadge';
+import { UnresolvedRecoveryControls } from './OrderWideInlineCells';
 import { buildDuplicatePhoneCounts, canonicalizePhone } from '@/services/orderService';
+import { hasPendingOperation } from '@/services/orderMutations';
 import { Order } from '@/types/order';
+import type { InlineUpdatingField, UnresolvedInlineState } from '@/hooks/useOrderInlineMutation';
 import { Trash, AlertTriangle, ClipboardList, Truck, StickyNote } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -20,6 +23,10 @@ interface OrderListTableProps {
   onSelectOrder: (orderId: string, checked: boolean) => void;
   onRowClick: (order: Order) => void;
   onDeleteOrder: (orderId: string) => void;
+  batchLoading?: boolean;
+  updatingFields?: ReadonlyMap<string, InlineUpdatingField>;
+  getUnresolvedState?: (orderId: string) => UnresolvedInlineState;
+  onRetryUnresolved?: (order: Order) => void;
 }
 
 const formatDeliveryShort = (method?: string): string => {
@@ -45,6 +52,10 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
   onSelectOrder,
   onRowClick,
   onDeleteOrder,
+  batchLoading = false,
+  updatingFields,
+  getUnresolvedState,
+  onRetryUnresolved,
 }) => {
   const duplicatePhoneCounts = useMemo(() => buildDuplicatePhoneCounts(allOrders), [allOrders]);
   const selectedSet = useMemo(() => new Set(selected), [selected]);
@@ -111,6 +122,10 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
               const normalized = canonicalizePhone(order.customer.phone);
               const isDuplicatePhone =
                 normalized !== null && (duplicatePhoneCounts.get(normalized) ?? 0) > 1;
+              const unresolvedState: UnresolvedInlineState = getUnresolvedState
+                ? getUnresolvedState(order.id)
+                : { unresolved: hasPendingOperation(order.id), canRetry: false };
+              const isRowUpdating = Boolean(updatingFields?.has(order.id));
 
               return (
                 <tr
@@ -229,10 +244,24 @@ const OrderListTable: React.FC<OrderListTableProps> = ({
                     </div>
                   </td>
 
-                  {/* 訂單狀態（平板併入款項狀態雙膠囊） */}
+                  {/* 訂單狀態（平板併入款項狀態雙膠囊；待確認操作提供就地復原入口且不誤觸開窗） */}
                   <td className="p-2.5 xl:p-3">
                     <div className="flex flex-col items-start gap-1">
                       <StatusBadge status={order.status} />
+                      {unresolvedState.unresolved && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => e.stopPropagation()}
+                        >
+                          <UnresolvedRecoveryControls
+                            order={order}
+                            isRetrying={isRowUpdating}
+                            batchLoading={batchLoading}
+                            canRetry={Boolean(unresolvedState.canRetry && onRetryUnresolved)}
+                            onRetry={(target) => onRetryUnresolved?.(target)}
+                          />
+                        </div>
+                      )}
                       <div className="xl:hidden">
                         <PaymentStatusBadge status={order.paymentStatus} />
                       </div>

@@ -15,6 +15,9 @@ import {
   updateOrderStatus,
 } from '@/services/orderService';
 import { useToast } from '@/hooks/use-toast';
+import { hasPendingOperation } from '@/services/orderMutations';
+import { getQuickEditPolicy } from '@/utils/orderWideTable';
+import type { InlineUpdatingField, UnresolvedInlineState } from '@/hooks/useOrderInlineMutation';
 
 type OrderStatusOption = '訂單確認中' | '已抄單' | '已出貨' | '取消訂單';
 const ORDER_STATUS_OPTIONS: OrderStatusOption[] = ['訂單確認中', '已抄單', '已出貨', '取消訂單'];
@@ -48,6 +51,9 @@ export interface OrderListMobileProps {
     newTotal?: number,
     newRevision?: string | number
   ) => void;
+  getUnresolvedState?: (orderId: string) => UnresolvedInlineState;
+  onRetryUnresolved?: (order: Order) => void;
+  updatingFields?: ReadonlyMap<string, InlineUpdatingField>;
 }
 
 const formatDeliveryShort = (method?: string): string => {
@@ -74,6 +80,9 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
   onOrderClick,
   onOrdersChange,
   updateOrderInList,
+  getUnresolvedState,
+  onRetryUnresolved,
+  updatingFields,
 }) => {
   const { toast } = useToast();
   const duplicateSourceOrders = duplicateSource ?? allOrders;
@@ -188,7 +197,11 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
           const normalized = canonicalizePhone(order.customer.phone);
           const isDuplicatePhone = normalized !== null && (duplicatePhoneCounts.get(normalized) ?? 0) > 1;
           const sanitizedTel = order.customer.phone.replace(/[^\d+]/g, '');
-          const canQuickEdit = !order.operation_pending && order.can_manage !== false && order.lifecycle_state !== 'archived';
+          const unresolvedState: UnresolvedInlineState = getUnresolvedState
+            ? getUnresolvedState(order.id)
+            : { unresolved: hasPendingOperation(order.id), canRetry: false };
+          const isRowUpdating = Boolean(updatingFields?.has(order.id));
+          const quickPolicy = getQuickEditPolicy(order, unresolvedState.unresolved);
 
           return (
             <article
@@ -290,25 +303,49 @@ const OrderListMobile: React.FC<OrderListMobileProps> = ({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    disabled={!canQuickEdit}
+                    disabled={!quickPolicy.canEditStatus || isRowUpdating}
                     onClick={() => setQuickEdit({ order, field: 'status' })}
                     aria-label={`快速變更 ${order.orderNumber} 訂單狀態`}
                     className="inline-flex min-h-11 items-center gap-1 rounded-full pr-1 transition-opacity hover:opacity-85 disabled:opacity-60"
                   >
                     <StatusBadge status={order.status} />
-                    {canQuickEdit && <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />}
+                    {quickPolicy.canEditStatus && !isRowUpdating && <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />}
                   </button>
 
                   <button
                     type="button"
-                    disabled={!canQuickEdit}
+                    disabled={!quickPolicy.canEditPayment || isRowUpdating}
                     onClick={() => setQuickEdit({ order, field: 'payment' })}
                     aria-label={`快速變更 ${order.orderNumber} 款項狀態`}
                     className="inline-flex min-h-11 items-center gap-1 rounded-full pr-1 transition-opacity hover:opacity-85 disabled:opacity-60"
                   >
                     <PaymentStatusBadge status={order.paymentStatus} />
-                    {canQuickEdit && <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />}
+                    {quickPolicy.canEditPayment && !isRowUpdating && <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />}
                   </button>
+
+                  {unresolvedState.unresolved && (
+                    <>
+                      <Badge
+                        variant="outline"
+                        className="h-5 border-amber-500 bg-amber-50 px-1.5 text-[10px] text-amber-900 dark:border-amber-700 dark:bg-amber-950/80 dark:text-amber-200"
+                      >
+                        結果待確認
+                      </Badge>
+                      {unresolvedState.canRetry && onRetryUnresolved && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={isRowUpdating}
+                          aria-label={`重新確認訂單 ${order.orderNumber} 更新結果`}
+                          className="min-h-11 border-amber-500 px-2.5 text-xs"
+                          onClick={() => onRetryUnresolved(order)}
+                        >
+                          重新確認結果
+                        </Button>
+                      )}
+                    </>
+                  )}
                 </div>
 
                 <div className="shrink-0 text-right text-base font-bold text-foreground tabular-nums">

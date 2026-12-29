@@ -7,6 +7,8 @@ import { WIDE_OPTIONAL_COLUMN_KEYS } from '@/utils/orderWideTable';
 
 const fetchOrders = vi.fn();
 const fetchOrdersKeysetPage = vi.fn();
+const updateOrderPaymentStatus = vi.fn();
+const retryPendingInlineOperation = vi.fn();
 const getLastOrdersMeta = vi.fn(() => ({ isD1: true, missingDueDateCount: 0, hasMore: false, nextCursor: null }));
 const mockToast = vi.fn();
 
@@ -14,10 +16,16 @@ vi.mock('@/hooks/use-toast', () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
+vi.mock('@/services/orderMutations', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/orderMutations')>()),
+  retryPendingInlineOperation: (...args: unknown[]) => retryPendingInlineOperation(...args),
+}));
+
 vi.mock('@/services/orderService', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/orderService')>()),
   fetchOrders: (...args: unknown[]) => fetchOrders(...args),
   fetchOrdersKeysetPage: (...args: unknown[]) => fetchOrdersKeysetPage(...args),
+  updateOrderPaymentStatus: (...args: unknown[]) => updateOrderPaymentStatus(...args),
   getLastOrdersMeta: () => getLastOrdersMeta(),
   clearOrderCache: vi.fn(),
 }));
@@ -78,9 +86,12 @@ function mockMatchMedia(isMobile: boolean) {
 
 beforeEach(() => {
   window.localStorage.clear();
+  window.sessionStorage.clear();
   mockMatchMedia(false);
   baseProps.onOrderClick.mockReset();
   baseProps.onSelectedChange.mockReset();
+  updateOrderPaymentStatus.mockReset();
+  retryPendingInlineOperation.mockReset();
   mockToast.mockReset();
 });
 
@@ -242,14 +253,22 @@ describe('OrderListWideTable (Phase 4A)', () => {
       <OrderList
         filters={{ ...baseFilters, lifecycle: 'archived' }}
         {...baseProps}
+        selected={['a-0']}
         onFilteredCountChange={onFilteredCountChange}
       />
     );
     await waitFor(() => expect(onFilteredCountChange).toHaveBeenLastCalledWith(100));
 
+    // 切到第 2 頁後再載入更多，頁碼與既有選取皆須維持不變
+    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    expect(screen.getByRole('button', { name: '2' })).toHaveAttribute('aria-current', 'page');
+
+    baseProps.onSelectedChange.mockClear();
     fireEvent.click(screen.getByRole('button', { name: '載入更多訂單' }));
     await waitFor(() => expect(onFilteredCountChange).toHaveBeenLastCalledWith(200));
     expect(onFilteredCountChange).not.toHaveBeenCalledWith(0);
+    expect(screen.getByRole('button', { name: '2' })).toHaveAttribute('aria-current', 'page');
+    expect(baseProps.onSelectedChange).not.toHaveBeenCalled();
   });
 
   it('preserves consecutive checkbox selections without stale closure and keeps row position on status update', async () => {
@@ -372,5 +391,106 @@ describe('OrderListWideTable (Phase 4A)', () => {
     render(<OrderList filters={baseFilters} {...baseProps} />);
     await waitFor(() => expect(screen.getByText('ORD-001')).toBeInTheDocument());
     expect(screen.getAllByRole('columnheader')).toHaveLength(4);
+  });
+
+  it('shows unresolved recovery controls when status column is hidden, and on mobile viewports', async () => {
+    const orderId = '12345678-1234-4123-8123-123456789abc';
+    window.sessionStorage.setItem(
+      `lopokao-admin-operation:${orderId}`,
+      JSON.stringify({
+        operation_id: 'op-1',
+        expected_revision: 2,
+        fingerprint: 'fp-1',
+        kind: 'status',
+        targetValue: '已抄單',
+      })
+    );
+    window.localStorage.setItem(
+      ORDER_WIDE_PREFS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        viewMode: 'wide',
+        hiddenColumns: ['status', 'contact', 'createdAt'],
+        density: 'compact',
+        pageSize: 50,
+      })
+    );
+    fetchOrders.mockResolvedValue([makeOrder({ id: orderId, orderNumber: 'ORD-261229-0001' })]);
+
+    const { unmount } = render(<OrderList filters={baseFilters} {...baseProps} />);
+    await waitFor(() => expect(screen.getByText('ORD-261229-0001')).toBeInTheDocument());
+    // 狀態欄隱藏時，款項欄仍須提供結果待確認徽章與重試鈕
+    expect(screen.getByText('結果待確認')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重新確認訂單 ORD-261229-0001 更新結果' })).toBeInTheDocument();
+    unmount();
+
+    // 手機版亦套用待確認鎖定並提供重試入口
+    mockMatchMedia(true);
+    render(<OrderList filters={baseFilters} {...baseProps} />);
+    await waitFor(() => expect(screen.getByText('ORD-261229-0001')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: '快速變更 ORD-261229-0001 訂單狀態' })).toBeDisabled();
+    expect(screen.getByText('結果待確認')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重新確認訂單 ORD-261229-0001 更新結果' })).toBeInTheDocument();
+  });
+
+  it('shows unresolved recovery in standard view, retries without opening detail, and forces reload on success', async () => {
+    const orderId = '12345678-1234-4123-8123-123456789abc';
+    window.sessionStorage.setItem(
+      `lopokao-admin-operation:${orderId}`,
+      JSON.stringify({
+        operation_id: 'op-std',
+        expected_revision: 2,
+        fingerprint: 'fp-std',
+        kind: 'status',
+        targetValue: '已抄單',
+      })
+    );
+    fetchOrders.mockResolvedValue([makeOrder({ id: orderId, orderNumber: 'ORD-261229-0002', revision: 2 })]);
+    retryPendingInlineOperation.mockImplementationOnce(async () => {
+      window.sessionStorage.removeItem(`lopokao-admin-operation:${orderId}`);
+      return { success: true, id: orderId, revision: 3, reused: true };
+    });
+
+    render(<OrderList filters={baseFilters} {...baseProps} />);
+    await waitFor(() => expect(screen.getByText('ORD-261229-0002')).toBeInTheDocument());
+    expect(screen.getByText('結果待確認')).toBeInTheDocument();
+
+    const retryBtn = screen.getByRole('button', { name: '重新確認訂單 ORD-261229-0002 更新結果' });
+    fireEvent.click(retryBtn);
+
+    await waitFor(() => expect(retryPendingInlineOperation).toHaveBeenCalledWith(orderId, 2));
+    expect(baseProps.onOrderClick).not.toHaveBeenCalled();
+    await waitFor(() => expect(fetchOrders).toHaveBeenCalledTimes(2));
+  });
+
+  it('blocks opening detail even after switching back to standard view while inline update is in flight', async () => {
+    window.localStorage.setItem(
+      ORDER_WIDE_PREFS_STORAGE_KEY,
+      JSON.stringify({ version: 1, viewMode: 'wide', hiddenColumns: ['contact', 'createdAt'], density: 'compact', pageSize: 50 })
+    );
+    let resolvePay!: (v: unknown) => void;
+    updateOrderPaymentStatus.mockImplementationOnce(() => new Promise((r) => { resolvePay = r; }));
+    fetchOrders.mockResolvedValue([makeOrder({ id: 'o1', orderNumber: 'ORD-001', paymentStatus: '未收費' })]);
+
+    render(<OrderList filters={baseFilters} {...baseProps} />);
+    await waitFor(() => expect(screen.getByText('ORD-001')).toBeInTheDocument());
+
+    const payTrigger = screen.getByRole('button', { name: '變更訂單 ORD-001 款項狀態，目前為 未收費' });
+    fireEvent.click(payTrigger);
+    fireEvent.click(await screen.findByRole('option', { name: '已收費' }));
+
+    // 更新中按鈕維持可聚焦（aria-disabled 而非原生 disabled）
+    const busyTrigger = screen.getByRole('button', { name: '變更訂單 ORD-001 款項狀態，目前為 未收費' });
+    expect(busyTrigger).toHaveAttribute('aria-disabled', 'true');
+    expect(busyTrigger).not.toBeDisabled();
+
+    // 切回標準檢視，點擊該列仍被擋下不開窗
+    fireEvent.click(screen.getByRole('button', { name: '標準檢視' }));
+    fireEvent.click(screen.getByLabelText('查看訂單 ORD-001，王小明'));
+    expect(baseProps.onOrderClick).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolvePay({ success: true, id: 'o1', revision: 2 });
+    });
   });
 });

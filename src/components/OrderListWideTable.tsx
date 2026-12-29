@@ -4,7 +4,8 @@ import { ArrowDown, ArrowUp, ArrowUpDown, ClipboardList } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { buildDuplicatePhoneCounts, canonicalizePhone } from '@/services/orderService';
 import { useToast } from '@/hooks/use-toast';
-import type { Order } from '@/types/order';
+import type { Order, OrderStatus, PaymentStatus } from '@/types/order';
+import type { InlineUpdatingField, UnresolvedInlineState } from '@/hooks/useOrderInlineMutation';
 import {
   WIDE_OPTIONAL_COLUMNS,
   computeWideTotals,
@@ -28,11 +29,18 @@ interface OrderListWideTableProps {
   hiddenColumns: readonly WideOptionalColumnKey[];
   sort: WideSortState;
   mismatchedIds: ReadonlySet<string>;
+  batchLoading: boolean;
+  updatingFields: ReadonlyMap<string, InlineUpdatingField>;
+  liveAnnouncement: string;
+  getUnresolvedState: (orderId: string) => UnresolvedInlineState;
   onSortChange: (key: WideSortKey) => void;
   onSelectAll: (checked: boolean) => void;
   onSelectOrder: (orderId: string, checked: boolean) => void;
   onOpenDetail: (order: Order) => void;
   onDeleteOrder: (orderId: string) => void;
+  onStatusChange: (order: Order, nextStatus: OrderStatus, onCancelConfirm?: () => void) => void;
+  onPaymentChange: (order: Order, nextPayment: Exclude<PaymentStatus, ''>) => void;
+  onRetryUnresolved: (order: Order) => void;
 }
 
 const SORTABLE_COLUMNS: Readonly<Partial<Record<WideOptionalColumnKey, WideSortKey>>> = {
@@ -54,11 +62,18 @@ const OrderListWideTable: React.FC<OrderListWideTableProps> = ({
   hiddenColumns,
   sort,
   mismatchedIds,
+  batchLoading,
+  updatingFields,
+  liveAnnouncement,
+  getUnresolvedState,
   onSortChange,
   onSelectAll,
   onSelectOrder,
   onOpenDetail,
   onDeleteOrder,
+  onStatusChange,
+  onPaymentChange,
+  onRetryUnresolved,
 }) => {
   const { toast } = useToast();
   const hiddenSet = useMemo(() => new Set(hiddenColumns), [hiddenColumns]);
@@ -123,12 +138,16 @@ const OrderListWideTable: React.FC<OrderListWideTableProps> = ({
   };
 
   return (
-    <div
-      tabIndex={0}
-      role="region"
-      aria-label="訂單寬表檢視"
-      className="max-h-[calc(100dvh-16rem)] overflow-auto focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-    >
+    <>
+      <div className="sr-only" role="status" aria-live="polite">
+        {liveAnnouncement}
+      </div>
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="訂單寬表檢視"
+        className="max-h-[calc(100dvh-16rem)] overflow-auto focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
       <table className="w-max min-w-full border-separate border-spacing-0 text-sm">
         <thead className="sticky top-0 z-15 bg-muted text-xs text-muted-foreground">
           <tr className="text-left">
@@ -215,6 +234,7 @@ const OrderListWideTable: React.FC<OrderListWideTableProps> = ({
               const normalized = canonicalizePhone(order.customer.phone);
               const isDuplicatePhone =
                 normalized !== null && (duplicatePhoneCounts.get(normalized) ?? 0) > 1;
+              const unresolvedState = getUnresolvedState(order.id);
               return (
                 <OrderWideRow
                   key={order.id}
@@ -227,10 +247,17 @@ const OrderListWideTable: React.FC<OrderListWideTableProps> = ({
                   density={density}
                   hiddenSet={hiddenSet}
                   hasNoOptionalColumns={hasNoOptionalColumns}
+                  updatingField={updatingFields.get(order.id)}
+                  batchLoading={batchLoading}
+                  unresolved={unresolvedState.unresolved}
+                  canRetryUnresolved={unresolvedState.canRetry}
                   onSelectOrder={onSelectOrder}
                   onOpenDetail={onOpenDetail}
                   onDeleteOrder={onDeleteOrder}
                   onCopyText={handleCopyText}
+                  onStatusChange={onStatusChange}
+                  onPaymentChange={onPaymentChange}
+                  onRetryUnresolved={onRetryUnresolved}
                 />
               );
             })
@@ -247,7 +274,8 @@ const OrderListWideTable: React.FC<OrderListWideTableProps> = ({
           />
         )}
       </table>
-    </div>
+      </div>
+    </>
   );
 };
 

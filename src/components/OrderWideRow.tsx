@@ -2,11 +2,15 @@ import React from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import StatusBadge from './StatusBadge';
-import PaymentStatusBadge from './PaymentStatusBadge';
+import {
+  OrderWidePaymentCell,
+  OrderWideStatusCell,
+  UnresolvedRecoveryControls,
+} from './OrderWideInlineCells';
 import { AlertTriangle, Copy, ExternalLink, Trash } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { Order } from '@/types/order';
+import type { Order, OrderStatus, PaymentStatus } from '@/types/order';
+import type { InlineUpdatingField } from '@/hooks/useOrderInlineMutation';
 import {
   formatDeliveryShort,
   formatWideAddress,
@@ -25,10 +29,17 @@ interface OrderWideRowProps {
   density: WideDensity;
   hiddenSet: ReadonlySet<WideOptionalColumnKey>;
   hasNoOptionalColumns?: boolean;
+  updatingField?: InlineUpdatingField;
+  batchLoading: boolean;
+  unresolved: boolean;
+  canRetryUnresolved: boolean;
   onSelectOrder: (orderId: string, checked: boolean) => void;
   onOpenDetail: (order: Order) => void;
   onDeleteOrder: (orderId: string) => void;
   onCopyText: (label: string, text: string) => void;
+  onStatusChange: (order: Order, nextStatus: OrderStatus, onCancelConfirm?: () => void) => void;
+  onPaymentChange: (order: Order, nextPayment: Exclude<PaymentStatus, ''>) => void;
+  onRetryUnresolved: (order: Order) => void;
 }
 
 const OrderWideRow: React.FC<OrderWideRowProps> = React.memo(
@@ -42,11 +53,21 @@ const OrderWideRow: React.FC<OrderWideRowProps> = React.memo(
     density,
     hiddenSet,
     hasNoOptionalColumns = false,
+    updatingField,
+    batchLoading,
+    unresolved,
+    canRetryUnresolved,
     onSelectOrder,
     onOpenDetail,
     onDeleteOrder,
     onCopyText,
+    onStatusChange,
+    onPaymentChange,
+    onRetryUnresolved,
   }) => {
+    const isUpdating = updatingField !== undefined;
+    const statusHidden = hiddenSet.has('status');
+    const paymentHidden = hiddenSet.has('paymentStatus');
     const cellPad = density === 'compact' ? 'px-2.5 py-1.5' : 'px-3 py-2.5';
     const rowBg = selected
       ? 'bg-sky-50 dark:bg-slate-800'
@@ -93,10 +114,11 @@ const OrderWideRow: React.FC<OrderWideRowProps> = React.memo(
         >
           <button
             type="button"
+            disabled={isUpdating}
             title={order.orderNumber}
             onClick={() => onOpenDetail(order)}
             aria-label={`查看訂單 ${order.orderNumber} 詳情`}
-            className="block w-full break-all rounded bg-muted px-1 py-0.5 text-left font-mono text-[11px] leading-tight font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            className="block w-full break-all rounded bg-muted px-1 py-0.5 text-left font-mono text-[11px] leading-tight font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
           >
             {order.orderNumber}
           </button>
@@ -105,6 +127,7 @@ const OrderWideRow: React.FC<OrderWideRowProps> = React.memo(
               type="button"
               variant="ghost"
               size="icon"
+              disabled={isUpdating}
               className="h-6 w-6 text-muted-foreground hover:text-foreground"
               onClick={() => onOpenDetail(order)}
               aria-label={`開啟訂單 ${order.orderNumber} 詳情視窗`}
@@ -117,6 +140,7 @@ const OrderWideRow: React.FC<OrderWideRowProps> = React.memo(
                 type="button"
                 variant="ghost"
                 size="icon"
+                disabled={isUpdating || unresolved || batchLoading}
                 className="h-6 w-6 text-muted-foreground hover:text-destructive"
                 onClick={() => onDeleteOrder(order.id)}
                 aria-label={`刪除訂單 ${order.orderNumber}`}
@@ -144,6 +168,15 @@ const OrderWideRow: React.FC<OrderWideRowProps> = React.memo(
               </Badge>
             )}
           </div>
+          {unresolved && statusHidden && paymentHidden && (
+            <UnresolvedRecoveryControls
+              order={order}
+              isRetrying={isUpdating}
+              batchLoading={batchLoading}
+              canRetry={canRetryUnresolved}
+              onRetry={onRetryUnresolved}
+            />
+          )}
         </td>
 
         {/* 3. 客戶姓名（xl 左凍結 144px；768–1279px 不凍結） */}
@@ -329,17 +362,36 @@ const OrderWideRow: React.FC<OrderWideRowProps> = React.memo(
           </td>
         )}
 
-        {/* 11. 訂單狀態（Phase 4A 唯讀） */}
-        {!hiddenSet.has('status') && (
-          <td className={cn('min-w-[108px] whitespace-nowrap border-b border-r border-border align-top', cellPad)}>
-            <StatusBadge status={order.status} />
+        {/* 11. 訂單狀態（Phase 4B 行內快切＋結果待確認重試） */}
+        {!statusHidden && (
+          <td className={cn('min-w-[120px] whitespace-nowrap border-b border-r border-border align-top', cellPad)}>
+            <OrderWideStatusCell
+              order={order}
+              isRowUpdating={isUpdating}
+              isFieldUpdating={updatingField === 'status'}
+              batchLoading={batchLoading}
+              unresolved={unresolved}
+              canRetryUnresolved={canRetryUnresolved}
+              onStatusChange={onStatusChange}
+              onRetryUnresolved={onRetryUnresolved}
+            />
           </td>
         )}
 
-        {/* 12. 款項狀態（Phase 4A 唯讀） */}
-        {!hiddenSet.has('paymentStatus') && (
-          <td className={cn('min-w-[92px] whitespace-nowrap border-b border-r border-border align-top', cellPad)}>
-            <PaymentStatusBadge status={order.paymentStatus} />
+        {/* 12. 款項狀態（Phase 4B 行內快切；若狀態欄隱藏則由此提供復原入口） */}
+        {!paymentHidden && (
+          <td className={cn('min-w-[96px] whitespace-nowrap border-b border-r border-border align-top', cellPad)}>
+            <OrderWidePaymentCell
+              order={order}
+              isRowUpdating={isUpdating}
+              isFieldUpdating={updatingField === 'payment'}
+              batchLoading={batchLoading}
+              unresolved={unresolved}
+              canRetryUnresolved={canRetryUnresolved}
+              showUnresolvedRecovery={statusHidden}
+              onPaymentChange={onPaymentChange}
+              onRetryUnresolved={onRetryUnresolved}
+            />
           </td>
         )}
 

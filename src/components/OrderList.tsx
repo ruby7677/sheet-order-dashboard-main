@@ -24,10 +24,12 @@ import OrderBatchToolbar from './OrderBatchToolbar';
 import OrderListTable from './OrderListTable';
 import OrderListWideTable from './OrderListWideTable';
 import OrderWideViewToolbar from './OrderWideViewToolbar';
+import OrderInlineWarningBanner from './OrderInlineWarningBanner';
 import OrderPagination from './OrderPagination';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useOrderWideViewPrefs } from '@/hooks/useOrderWideViewPrefs';
 import { useOrderListView } from '@/hooks/useOrderListView';
+import { useOrderInlineMutation } from '@/hooks/useOrderInlineMutation';
 import { cn } from '@/lib/utils';
 
 // OrderList 元件的屬性型別
@@ -101,10 +103,13 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
 
   // 只採用最後一次發出的載入結果，避免較晚回來的舊篩選請求覆寫畫面
   const loadSeq = useRef(0);
+  const pendingResetPageRef = useRef(false);
+  const clearStaleNoticesRef = useRef<() => void>(() => {});
 
   // 載入訂單的共用函式
   const reloadOrders = async (force: boolean = false, resetPage: boolean = false, preferredSelected?: string[]) => {
     const seq = ++loadSeq.current;
+    if (resetPage) pendingResetPageRef.current = true;
     setLoading(true);
     setLoadingMore(false);
     setLoadError('');
@@ -133,7 +138,9 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
       setAllOrders(data);
       setAppliedFilters(filters);
       setListVersion((v) => v + 1);
-      if (resetPage) {
+      clearStaleNoticesRef.current();
+      if (resetPage || pendingResetPageRef.current) {
+        pendingResetPageRef.current = false;
         resetToFirstPage();
       }
 
@@ -164,7 +171,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
     const seq = loadSeq.current;
     setLoadingMore(true);
     try {
-      const page = await fetchOrdersKeysetPage(filters, nextCursor);
+      const page = await fetchOrdersKeysetPage(appliedFilters, nextCursor);
       if (seq !== loadSeq.current) return;
       setAllOrders((prev) => {
         const existing = new Set(prev.map((order) => order.id));
@@ -183,12 +190,21 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
 
   const reloadOrdersRef = useRef(reloadOrders);
   reloadOrdersRef.current = reloadOrders;
+  const forceReloadOrders = useCallback(() => reloadOrdersRef.current(true), []);
+  const inlineMutation = useOrderInlineMutation({
+    batchLoading,
+    isLoadingList: loading,
+    onApplyLocalUpdate: updateOrderInList,
+    onForceReload: forceReloadOrders,
+    onOrdersChange,
+  });
+  clearStaleNoticesRef.current = inlineMutation.clearStaleNotices;
+
   // 過濾條件變動時重新載入訂單並回到第 1 頁
   useEffect(() => {
     reloadOrders(false, true);
   }, [filters]);
   useEffect(()=>{const reload=()=>{void reloadOrdersRef.current(true);};window.addEventListener('orders:reload',reload);return()=>window.removeEventListener('orders:reload',reload);},[]);
-
 
   const latestRef = useRef({ selected, onSelectedChange, allOrders, onOrderClick });
   latestRef.current = { selected, onSelectedChange, allOrders, onOrderClick };
@@ -202,9 +218,13 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
     latestRef.current.onSelectedChange(next);
   }, []);
 
+  const { isOrderUpdating } = inlineMutation;
   const handleOpenDetail = useCallback(
-    (order: Order) => latestRef.current.onOrderClick(order, updateOrderInList),
-    [updateOrderInList]
+    (order: Order) => {
+      if (isOrderUpdating(order.id)) return;
+      latestRef.current.onOrderClick(order, updateOrderInList);
+    },
+    [isOrderUpdating, updateOrderInList]
   );
 
   const handleSelectAll = (checked: boolean) => {
@@ -329,12 +349,18 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
           onRefresh={() => void reloadOrders(true)}
         />
       )}
+      <OrderInlineWarningBanner
+        notices={inlineMutation.notices}
+        onDismiss={inlineMutation.dismissNotice}
+        onDismissAll={inlineMutation.clearAllNotices}
+        onReload={() => void reloadOrders(true)}
+      />
       {/* 批次操作區塊：手機端為固定底部浮動列，桌面端置頂 */}
       {selected.length > 0 && (
         <OrderBatchToolbar
           selectedCount={selected.length}
           otherPageCount={selected.filter(id => !pageOrders.some(order => order.id === id)).length}
-          batchLoading={batchLoading}
+          batchLoading={batchLoading || inlineMutation.hasUpdating}
           onUpdateStatus={value => updateBatch('status', () => batchUpdateOrderStatus(selected, value, allOrders))}
           onUpdatePayment={value => updateBatch('payment', () => batchUpdateOrderPaymentStatus(selected, value, allOrders))}
           onBatchDelete={handleBatchDelete}
@@ -364,10 +390,13 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
             selected={selected}
             onToggleSelect={handleSelectOrder}
             onSelectAll={handleSelectAll}
-            onOrderClick={onOrderClick}
+            onOrderClick={handleOpenDetail}
             onDeleteOrder={handleDeleteOrder}
             onOrdersChange={onOrdersChange}
             updateOrderInList={updateOrderInList}
+            getUnresolvedState={inlineMutation.getUnresolvedState}
+            onRetryUnresolved={inlineMutation.retryUnresolved}
+            updatingFields={inlineMutation.updatingFields}
           />
         )
       ) : isWideMode ? (
@@ -375,14 +404,20 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
           orders={pageOrders} allOrders={allOrders} loading={loading} loadError={loadError}
           selected={selected} isD1Mode={isD1Mode} isActiveLifecycle={isActiveLifecycle}
           density={prefs.density} hiddenColumns={prefs.hiddenColumns} sort={sort} mismatchedIds={mismatchedIds}
+          batchLoading={batchLoading} updatingFields={inlineMutation.updatingFields} liveAnnouncement={inlineMutation.liveAnnouncement}
+          getUnresolvedState={inlineMutation.getUnresolvedState}
           onSortChange={handleSortChange} onSelectAll={handleSelectAll} onSelectOrder={handleSelectOrder}
           onOpenDetail={handleOpenDetail} onDeleteOrder={handleDeleteOrder}
+          onStatusChange={inlineMutation.requestStatusUpdate} onPaymentChange={inlineMutation.requestPaymentUpdate}
+          onRetryUnresolved={inlineMutation.retryUnresolved}
         />
       ) : (
         <OrderListTable
           orders={pageOrders} allOrders={allOrders} loading={loading} loadError={loadError}
           selected={selected} isD1Mode={isD1Mode} onSelectAll={handleSelectAll} onSelectOrder={handleSelectOrder}
-          onRowClick={(order) => onOrderClick(order, updateOrderInList)} onDeleteOrder={handleDeleteOrder}
+          onRowClick={handleOpenDetail} onDeleteOrder={handleDeleteOrder}
+          batchLoading={batchLoading} updatingFields={inlineMutation.updatingFields}
+          getUnresolvedState={inlineMutation.getUnresolvedState} onRetryUnresolved={inlineMutation.retryUnresolved}
         />
       )}
 
@@ -437,6 +472,8 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
         onCancel={() => setPendingDeleteOrder(null)}
         onConfirm={() => void handleConfirmSingleDelete()}
       />
+
+      {inlineMutation.confirmation}
 
       {/* 批次刪除確認對話框 */}
       <BatchDeleteConfirmDialog

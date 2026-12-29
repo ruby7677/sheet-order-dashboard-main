@@ -16,6 +16,8 @@ import { Trash, Printer, Edit, Phone } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { isD1Order } from '@/services/d1AdminService';
+import { hasPendingOperation } from '@/services/orderMutations';
+import { getQuickEditPolicy } from '@/utils/orderWideTable';
 import D1OrderActionsSection from './D1OrderActionsSection';
 
 export interface OrderCentsUpdate {
@@ -200,6 +202,7 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
   const d1Mode = isD1Order(activeOrder);
   const isArchived = activeOrder.lifecycle_state === 'archived';
   const statusControlsDisabled = isUpdating || isArchived || Boolean(activeOrder.operation_pending) || activeOrder.can_manage === false;
+  const quickPolicy = getQuickEditPolicy(activeOrder, hasPendingOperation(activeOrder.id));
   const needsPriceSetup = Boolean(
     ((activeOrder.historical && activeOrder.unitPricesConfirmed === false) || activeOrder.amount_state === 'total_only') &&
       !isArchived &&
@@ -245,8 +248,8 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
         <div className="grid grid-cols-2 gap-2.5">
           <div className="space-y-1">
             <span className="text-xs font-medium text-muted-foreground">訂單狀態</span>
-            <Select value={status} onValueChange={(value: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單') => requestChange(value, () => handleStatusChange(value))} disabled={statusControlsDisabled}>
-              <SelectTrigger className="h-11 w-full bg-background text-sm" aria-label="變更訂單狀態">
+            <Select value={status} onValueChange={(value: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單') => requestChange(value, () => handleStatusChange(value))} disabled={isUpdating || !quickPolicy.canEditStatus}>
+              <SelectTrigger title={quickPolicy.statusReason} className="h-11 w-full bg-background text-sm" aria-label="變更訂單狀態">
                 <SelectValue placeholder="選擇狀態" />
               </SelectTrigger>
               <SelectContent>
@@ -262,7 +265,7 @@ const OrderDetail: React.FC<OrderDetailProps> = ({
             <PaymentStatusEditor
               value={paymentStatus}
               onChange={handlePaymentStatusChange}
-              disabled={statusControlsDisabled}
+              disabled={isUpdating || !quickPolicy.canEditPayment}
             />
           </div>
         </div>
