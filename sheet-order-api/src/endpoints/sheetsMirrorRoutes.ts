@@ -102,6 +102,9 @@ const WEEKLY_WINDOW_UTC_DAY = 0; // Sunday
 const WEEKLY_WINDOW_UTC_HOUR = 19; // 19:00 UTC = Monday 03:00 Asia/Taipei
 const WEEKLY_WINDOW_MINUTES = 15;
 const RUNNING_LOCK_WINDOW_MS = 10 * 60 * 1000;
+const WEEKLY_LOCK_IDENTITY = 'system:weekly_backup';
+const WEEKLY_LOCK_BUCKET = 'weekly_backup_lock';
+const WEEKLY_LOCK_TTL_SECONDS = 10 * 60;
 
 async function executeWeeklyBackup(
   cron: string,
@@ -171,10 +174,47 @@ async function hasWeeklyBackupCompletedOrRunning(db: D1Database, now: Date): Pro
   return Boolean(existing);
 }
 
+async function tryClaimWeeklyBackupLease(db: D1Database, now: Date): Promise<{ windowStart: number; leaseUntil: number } | null> {
+  const windowStart = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0) / 1000);
+  const nowSec = Math.floor(now.getTime() / 1000);
+  const leaseUntil = nowSec + WEEKLY_LOCK_TTL_SECONDS;
+  await db
+    .prepare(
+      `INSERT OR IGNORE INTO admin_request_limits(identity, bucket, window_start, count)
+       VALUES (?, ?, ?, 0)`,
+    )
+    .bind(WEEKLY_LOCK_IDENTITY, WEEKLY_LOCK_BUCKET, windowStart)
+    .run();
+  const res = await db
+    .prepare(
+      `UPDATE admin_request_limits
+       SET count = ?
+       WHERE identity = ? AND bucket = ? AND window_start = ? AND count < ?`,
+    )
+    .bind(leaseUntil, WEEKLY_LOCK_IDENTITY, WEEKLY_LOCK_BUCKET, windowStart, nowSec)
+    .run();
+  return Number(res.meta?.changes ?? 0) === 1 ? { windowStart, leaseUntil } : null;
+}
+
+async function releaseWeeklyBackupLease(db: D1Database, lease: { windowStart: number; leaseUntil: number }): Promise<void> {
+  try {
+    await db
+      .prepare(
+        `UPDATE admin_request_limits
+         SET count = 0
+         WHERE identity = ? AND bucket = ? AND window_start = ? AND count = ?`,
+      )
+      .bind(WEEKLY_LOCK_IDENTITY, WEEKLY_LOCK_BUCKET, lease.windowStart, lease.leaseUntil)
+      .run();
+  } catch {
+    // Best-effort lease release; TTL still bounds the lock duration.
+  }
+}
+
 /**
  * Worker Cron entrypoint: strictly routes weekly R2 backup and mirror ticks by cron expression.
  * When WEEKLY_BACKUP_IN_MIRROR_CRON='1' (single-cron Free-plan mode), also triggers the weekly R2 backup
- * during Sunday 19:00-19:14 UTC with D1 backup_runs deduplication so it runs at most once per week.
+ * during Sunday 19:00-19:14 UTC with D1 backup_runs + atomic lease deduplication so it runs at most once per week.
  * Logs structured non-PII errors on all failures and throws on weekly backup failure so Cron alerts surface.
  */
 export async function runScheduledJobs(
@@ -223,7 +263,17 @@ export async function runScheduledJobs(
         if (alreadyHandled) {
           result.backup_skipped = 'ALREADY_DONE_OR_RUNNING_THIS_WEEK';
         } else {
-          result.backup = await executeWeeklyBackup(cron, env, { ...options, now });
+          const lease = await tryClaimWeeklyBackupLease(env.CATALOG_DB, now);
+          if (!lease) {
+            result.backup_skipped = 'ALREADY_DONE_OR_RUNNING_THIS_WEEK';
+          } else {
+            try {
+              result.backup = await executeWeeklyBackup(cron, env, { ...options, now });
+            } catch (error) {
+              await releaseWeeklyBackupLease(env.CATALOG_DB, lease);
+              throw error;
+            }
+          }
         }
       }
     }

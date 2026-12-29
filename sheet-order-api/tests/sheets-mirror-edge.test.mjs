@@ -429,6 +429,40 @@ test('single-cron mode (WEEKLY_BACKUP_IN_MIRROR_CRON=1) runs weekly backup once 
     );
     assert.equal(sunTick2.backup, undefined);
     assert.equal(sunTick2.backup_skipped, 'ALREADY_DONE_OR_RUNNING_THIS_WEEK');
+
+    // Concurrent ticks in a fresh week (2027-01-03 is Sunday) -> atomic lease allows only one backup
+    const concurrentNow = new Date('2027-01-03T19:00:00.000Z');
+    const [c1, c2] = await Promise.all([
+      runScheduledJobs({ cron: DEFAULT_MIRROR_CRON }, env, { now: concurrentNow }),
+      runScheduledJobs({ cron: DEFAULT_MIRROR_CRON }, env, { now: concurrentNow }),
+    ]);
+    const ranCount = [c1, c2].filter((r) => r.backup?.success === true).length;
+    const skippedCount = [c1, c2].filter((r) => r.backup_skipped === 'ALREADY_DONE_OR_RUNNING_THIS_WEEK').length;
+    assert.equal(ranCount, 1);
+    assert.equal(skippedCount, 1);
+
+    // Failed backup releases atomic lease so the next minute tick can retry
+    const retryWeek1 = new Date('2027-01-10T19:00:00.000Z');
+    const origErr = console.error;
+    console.error = () => {};
+    try {
+      await assert.rejects(
+        () => runScheduledJobs(
+          { cron: DEFAULT_MIRROR_CRON },
+          { ...env, ORDER_BACKUPS: undefined },
+          { now: retryWeek1 },
+        ),
+        /WEEKLY_BACKUP_BUCKET_MISSING/,
+      );
+    } finally {
+      console.error = origErr;
+    }
+    const retryTick = await runScheduledJobs(
+      { cron: DEFAULT_MIRROR_CRON },
+      env,
+      { now: new Date('2027-01-10T19:01:00.000Z') },
+    );
+    assert.equal(retryTick.backup.success, true);
   } finally {
     db.close();
   }
