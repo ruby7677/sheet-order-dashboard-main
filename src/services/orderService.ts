@@ -207,6 +207,9 @@ export function mapRowToOrder(row: SheetRowData, idx: number): Order {
     });
   }
 
+  const rawItemsSummary = typeof row.items_summary === 'string'
+    ? row.items_summary.trim()
+    : (typeof row.items === 'string' ? row.items.trim() : '');
   const formattedDueDate = parseCalendarDateKey(row.dueDate) ?? '';
   const unitPricesConfirmed = Array.isArray(row.priced_items) && row.priced_items.length > 0;
   const total = typeof row.total_cents === 'number'
@@ -247,6 +250,7 @@ export function mapRowToOrder(row: SheetRowData, idx: number): Order {
     admin_note: row.admin_note,
     legacy_due_date_raw: row.legacy_due_date_raw,
     legacy_unparsed: row.legacy_unparsed,
+    raw_items_summary: rawItemsSummary || undefined,
     has_shipped: row.has_shipped,
     stock_restored: row.stock_restored,
     created_at_precision: row.created_at_precision,

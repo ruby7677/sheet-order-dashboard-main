@@ -66,6 +66,7 @@ export interface SheetRowData {
   stock_restored?: boolean;
   customerName?: string;
   customerPhone?: string;
+  items_summary?: string;
   items?: string | Array<{product: string; quantity: number; price: number}>;
   amount?: number | string;
   dueDate?: string;

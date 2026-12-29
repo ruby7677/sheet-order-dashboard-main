@@ -1,5 +1,5 @@
 import { countActiveOrderFilters } from '@/utils/orderFilterUtils';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from './ui/button';
 import BatchDeleteConfirmDialog from './BatchDeleteConfirmDialog';
 import D1ArchiveBatchDialog from './D1ArchiveBatchDialog';
@@ -22,8 +22,13 @@ import { PaymentStatus } from './PaymentStatusEditor';
 import OrderListMobile from './OrderListMobile';
 import OrderBatchToolbar from './OrderBatchToolbar';
 import OrderListTable from './OrderListTable';
+import OrderListWideTable from './OrderListWideTable';
+import OrderWideViewToolbar from './OrderWideViewToolbar';
 import OrderPagination from './OrderPagination';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useOrderWideViewPrefs } from '@/hooks/useOrderWideViewPrefs';
+import { useOrderListView } from '@/hooks/useOrderListView';
+import { cn } from '@/lib/utils';
 
 // OrderList 元件的屬性型別
 import { FilterCriteria } from '@/types/filters';
@@ -52,11 +57,24 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
   const [isD1Mode, setIsD1Mode] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const itemsPerPage = 20;
+  const [allOrders, setAllOrders] = useState<Order[]>([]);
+  const [appliedFilters, setAppliedFilters] = useState<FilterCriteria>(filters);
+  const [listVersion, setListVersion] = useState(0);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState('');
+  const { toast } = useToast();
+  const isMobile = useIsMobile();
+  const { prefs, setViewMode, setDensity, setPageSize, toggleColumn, resetColumns } = useOrderWideViewPrefs();
+  const {
+    sort, lifecycle, isActiveLifecycle, isWideMode, isAllPageSizeDisabled, effectivePageSize,
+    mismatchedIds, pageOrders, currentPage, totalPages, handlePageChange, handleSortChange, resetToFirstPage,
+  } = useOrderListView({ allOrders, appliedFilters, listVersion, isMobile, viewMode: prefs.viewMode, pageSize: prefs.pageSize });
 
-  const updateOrderInList = (
+  const onFilteredCountChangeRef = useRef(onFilteredCountChange);
+  onFilteredCountChangeRef.current = onFilteredCountChange;
+  useEffect(() => { if (!loading) onFilteredCountChangeRef.current?.(allOrders.length); }, [allOrders.length, loading]);
+
+  const updateOrderInList = useCallback((
     orderId: string,
     newStatus?: '訂單確認中' | '已抄單' | '已出貨' | '取消訂單',
     newPaymentStatus?: PaymentStatus,
@@ -78,18 +96,9 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
             can_edit_items: locksItems ? false : order.can_edit_items,
           };
 
-    // 更新目前頁面的可見清單與完整清單，避免分頁、列印或重開詳情時資料不同步
-    setOrders(prev => prev.map(applyOrderUpdate));
-    setAllOrders(prev => prev.map(applyOrderUpdate));
-  };
+    setAllOrders((prev) => prev.map(applyOrderUpdate));
+  }, []);
 
-  // 訂單資料狀態
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [allOrders, setAllOrders] = useState<Order[]>([]); // 儲存所有訂單資料
-  // 載入狀態
-  const [loading, setLoading] = useState<boolean>(true);
-  const [loadError, setLoadError] = useState('');
-  const { toast } = useToast();
   // 只採用最後一次發出的載入結果，避免較晚回來的舊篩選請求覆寫畫面
   const loadSeq = useRef(0);
 
@@ -121,37 +130,17 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
         onD1MetaChange?.({ isD1: meta.isD1, missingDueDateCount: meta.missingDueDateCount });
       }
 
-      const sortedData = useKeysetSlice
-        ? data
-        : [...data].sort((a, b) => {
-            const aNum = String(a.orderNumber || '');
-            const bNum = String(b.orderNumber || '');
-            return aNum.localeCompare(bNum, undefined, { numeric: true, sensitivity: 'base' });
-          });
-
-      setAllOrders(sortedData); // 儲存所有訂單（已排序）
-      onFilteredCountChange?.(sortedData.length);
-      const nextTotalPages = Math.ceil(sortedData.length / itemsPerPage);
-      setTotalPages(nextTotalPages); // 計算總頁數
-
-      // 決定當前頁面
-      // 若指定重設頁碼則回到第 1 頁；否則如果當前頁碼大於新的總頁數，則設為最後一頁
-      const basePage = resetPage ? 1 : currentPage;
-      const newCurrentPage = basePage > nextTotalPages
-        ? nextTotalPages || 1
-        : basePage;
-
-      setCurrentPage(newCurrentPage);
-
-      // 顯示當前頁的資料
-      const startIndex = (newCurrentPage - 1) * itemsPerPage;
-      const endIndex = Math.min(startIndex + itemsPerPage, sortedData.length);
-      setOrders(sortedData.slice(startIndex, endIndex));
+      setAllOrders(data);
+      setAppliedFilters(filters);
+      setListVersion((v) => v + 1);
+      if (resetPage) {
+        resetToFirstPage();
+      }
 
       // 保留已選中但仍然存在於新資料中的訂單IDs
       const keepSelected = preferredSelected ?? selected;
       if (keepSelected.length > 0) {
-        const existingIds = sortedData.map(order => order.id);
+        const existingIds = data.map(order => order.id);
         const stillExistingSelectedIds = keepSelected.filter(id => existingIds.includes(id));
         onSelectedChange(stillExistingSelectedIds);
       }
@@ -177,13 +166,11 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
     try {
       const page = await fetchOrdersKeysetPage(filters, nextCursor);
       if (seq !== loadSeq.current) return;
-      const merged = [...allOrders, ...page.orders.filter((o) => !allOrders.some((e) => e.id === o.id))];
-      setAllOrders(merged);
-      onFilteredCountChange?.(merged.length);
-      const nextTotal = Math.ceil(merged.length / itemsPerPage);
-      setTotalPages(nextTotal);
-      const startIndex = (currentPage - 1) * itemsPerPage;
-      setOrders(merged.slice(startIndex, startIndex + itemsPerPage));
+      setAllOrders((prev) => {
+        const existing = new Set(prev.map((order) => order.id));
+        return [...prev, ...page.orders.filter((order) => !existing.has(order.id))];
+      });
+      setListVersion((v) => v + 1);
       setNextCursor(page.hasMore ? page.nextCursor : null);
     } catch (error) {
       if (seq === loadSeq.current) {
@@ -192,15 +179,6 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
     } finally {
       if (seq === loadSeq.current) setLoadingMore(false);
     }
-  };
-
-  // 切換頁面的函數
-  const handlePageChange = (page: number) => {
-    if (page < 1 || page > totalPages) {return;}
-    setCurrentPage(page);
-    const startIndex = (page - 1) * itemsPerPage;
-    const endIndex = Math.min(startIndex + itemsPerPage, allOrders.length);
-    setOrders(allOrders.slice(startIndex, endIndex));
   };
 
   const reloadOrdersRef = useRef(reloadOrders);
@@ -212,12 +190,25 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
   useEffect(()=>{const reload=()=>{void reloadOrdersRef.current(true);};window.addEventListener('orders:reload',reload);return()=>window.removeEventListener('orders:reload',reload);},[]);
 
 
-  const handleSelectOrder = (orderId: string, checked: boolean) => {
-    onSelectedChange(checked ? [...selected, orderId] : selected.filter((id) => id !== orderId));
-  };
+  const latestRef = useRef({ selected, onSelectedChange, allOrders, onOrderClick });
+  latestRef.current = { selected, onSelectedChange, allOrders, onOrderClick };
+
+  const handleSelectOrder = useCallback((orderId: string, checked: boolean) => {
+    const current = latestRef.current.selected;
+    const next = checked
+      ? (current.includes(orderId) ? current : [...current, orderId])
+      : current.filter((id) => id !== orderId);
+    latestRef.current.selected = next;
+    latestRef.current.onSelectedChange(next);
+  }, []);
+
+  const handleOpenDetail = useCallback(
+    (order: Order) => latestRef.current.onOrderClick(order, updateOrderInList),
+    [updateOrderInList]
+  );
 
   const handleSelectAll = (checked: boolean) => {
-    const pageIds = orders.map((order) => order.id);
+    const pageIds = pageOrders.map((order) => order.id);
     const others = selected.filter((id) => !pageIds.includes(id));
     onSelectedChange(checked ? [...others, ...pageIds] : others);
   };
@@ -228,10 +219,10 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
     if (printOrders(selectedData) === false) toast({ title: '請允許彈出視窗以列印訂單', variant: 'destructive' });
   };
 
-  const handleDeleteOrder = (orderId: string) => {
-    const orderToDelete = allOrders.find((order) => order.id === orderId) ?? null;
+  const handleDeleteOrder = useCallback((orderId: string) => {
+    const orderToDelete = latestRef.current.allOrders.find((order) => order.id === orderId) ?? null;
     if (orderToDelete) setPendingDeleteOrder(orderToDelete);
-  };
+  }, []);
 
   const handleConfirmSingleDelete = async () => {
     if (!pendingDeleteOrder || singleDeleting) return;
@@ -307,28 +298,49 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
     } finally { setBatchLoading(false); }
   };
 
-  const isMobile = useIsMobile()
-
   return (
-    <div className="bg-card border rounded-lg shadow-sm overflow-hidden max-w-7xl mx-auto">
+    <div
+      className={cn(
+        'bg-card border rounded-lg shadow-sm overflow-hidden mx-auto',
+        isWideMode ? 'max-w-none' : 'max-w-7xl'
+      )}
+    >
       {loadError && (
         <p role="alert" className="border-b bg-destructive/10 p-3 text-sm text-destructive">
           訂單資料載入失敗，以下保留上次成功資料：{loadError}
           <Button className="ml-2 h-11" variant="outline" onClick={() => void reloadOrders(true)}>立即重試</Button>
         </p>
       )}
+      {!isMobile && (
+        <OrderWideViewToolbar
+          viewMode={prefs.viewMode}
+          onViewModeChange={(mode) => { setViewMode(mode); resetToFirstPage(); }}
+          hiddenColumns={prefs.hiddenColumns}
+          onToggleColumn={toggleColumn}
+          onResetColumns={resetColumns}
+          density={prefs.density}
+          onDensityChange={setDensity}
+          pageSize={prefs.pageSize}
+          onPageSizeChange={(size) => { setPageSize(size); resetToFirstPage(); }}
+          isAllPageSizeDisabled={isAllPageSizeDisabled}
+          lifecycle={lifecycle}
+          totalLoadedCount={allOrders.length}
+          mismatchedCount={mismatchedIds.size}
+          onRefresh={() => void reloadOrders(true)}
+        />
+      )}
       {/* 批次操作區塊：手機端為固定底部浮動列，桌面端置頂 */}
       {selected.length > 0 && (
         <OrderBatchToolbar
           selectedCount={selected.length}
-          otherPageCount={selected.filter(id => !orders.some(order => order.id === id)).length}
+          otherPageCount={selected.filter(id => !pageOrders.some(order => order.id === id)).length}
           batchLoading={batchLoading}
           onUpdateStatus={value => updateBatch('status', () => batchUpdateOrderStatus(selected, value, allOrders))}
           onUpdatePayment={value => updateBatch('payment', () => batchUpdateOrderPaymentStatus(selected, value, allOrders))}
           onBatchDelete={handleBatchDelete}
           onBatchArchive={() => setShowArchiveDialog(true)}
           isD1Mode={isD1Mode}
-          isArchivedView={filters.lifecycle === 'archived'}
+          isArchivedView={appliedFilters.lifecycle === 'archived'}
           onPrintSelected={handlePrintSelected}
           onClearSelection={() => onSelectedChange([])}
           isMobile={isMobile}
@@ -342,11 +354,11 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
           <Button variant="outline" className="min-h-11" onClick={onResetFilters}>清除所有篩選</Button>
         </div>
       ) : isMobile ? (
-        loadError && !loading && orders.length === 0 ? (
+        loadError && !loading && pageOrders.length === 0 ? (
           <p role="alert" className="p-8 text-center text-destructive">訂單清單無法載入，請重新讀取。</p>
         ) : (
           <OrderListMobile
-            allOrders={orders}
+            allOrders={pageOrders}
             duplicateSource={allOrders}
             loading={loading}
             selected={selected}
@@ -358,18 +370,19 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
             updateOrderInList={updateOrderInList}
           />
         )
+      ) : isWideMode ? (
+        <OrderListWideTable
+          orders={pageOrders} allOrders={allOrders} loading={loading} loadError={loadError}
+          selected={selected} isD1Mode={isD1Mode} isActiveLifecycle={isActiveLifecycle}
+          density={prefs.density} hiddenColumns={prefs.hiddenColumns} sort={sort} mismatchedIds={mismatchedIds}
+          onSortChange={handleSortChange} onSelectAll={handleSelectAll} onSelectOrder={handleSelectOrder}
+          onOpenDetail={handleOpenDetail} onDeleteOrder={handleDeleteOrder}
+        />
       ) : (
         <OrderListTable
-          orders={orders}
-          allOrders={allOrders}
-          loading={loading}
-          loadError={loadError}
-          selected={selected}
-          isD1Mode={isD1Mode}
-          onSelectAll={handleSelectAll}
-          onSelectOrder={handleSelectOrder}
-          onRowClick={(order) => onOrderClick(order, updateOrderInList)}
-          onDeleteOrder={handleDeleteOrder}
+          orders={pageOrders} allOrders={allOrders} loading={loading} loadError={loadError}
+          selected={selected} isD1Mode={isD1Mode} onSelectAll={handleSelectAll} onSelectOrder={handleSelectOrder}
+          onRowClick={(order) => onOrderClick(order, updateOrderInList)} onDeleteOrder={handleDeleteOrder}
         />
       )}
 
@@ -377,7 +390,7 @@ const OrderList: React.FC<OrderListProps> = ({ filters, onResetFilters, onOrderC
         <OrderPagination
           currentPage={currentPage}
           totalPages={totalPages}
-          itemsPerPage={itemsPerPage}
+          itemsPerPage={effectivePageSize}
           totalItems={allOrders.length}
           onPageChange={handlePageChange}
         />

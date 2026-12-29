@@ -48,6 +48,7 @@ export interface Order {
   admin_note?: string;
   legacy_due_date_raw?: string;
   legacy_unparsed?: boolean;
+  raw_items_summary?: string;
   has_shipped?: boolean;
   stock_restored?: boolean;
   created_at_precision?: string;
