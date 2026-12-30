@@ -5,14 +5,13 @@ interface __BaseEnv_Env {
 	CACHE_KV: KVNamespace;
 	CATALOG_DB: D1Database;
 	APP_ENV: "production";
-	GOOGLE_SHEET_ID: "10MMALrfBonchPGjb-ps6Knw7MV6lllrrKRCTeafCIuo";
+	GOOGLE_SHEET_ID: string;
 	CACHE_DURATION: "15";
 	DEBUG_MODE: "false";
 	ACCESS_TEAM_DOMAIN: "767780.cloudflareaccess.com";
 	ACCESS_AUDIENCE: "acba9bfaa5b6ea9abaac4bfd10b052aba1c0cec6a99166d995f5f95353099438";
 	ADMIN_EMAILS: "ruby7677@gmail.com,wade7616@gmail.com";
 	ALLOWED_ORIGINS: "https://sheet-order-dashboard-main.pages.dev";
-	PRODUCTION_SHEET_ID: "10MMALrfBonchPGjb-ps6Knw7MV6lllrrKRCTeafCIuo";
 	TEST_SHEET_ID: "";
 	ORDER_WRITE_READY: "1";
 	ADMIN_WRITE_EMAILS: "ruby7677@gmail.com,wade7616@gmail.com";

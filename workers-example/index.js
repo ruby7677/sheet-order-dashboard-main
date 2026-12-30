@@ -144,8 +144,8 @@ async function fetchFromGoogleSheets(env) {
   // 取得 Access Token
   const accessToken = await getAccessToken(jwtToken);
 
-  // 使用硬編碼的 spreadsheetId
-  const spreadsheetId = '10MMALrfBonchPGjb-ps6Knw7MV6lllrrKRCTeafCIuo';
+  // 試算表 ID 由環境變數提供
+  const spreadsheetId = env.GOOGLE_SHEET_ID;
   const range = 'Sheet1!A:P';
   
   const response = await fetch(

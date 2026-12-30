@@ -1,5 +1,7 @@
 ## 專案規格（依程式碼實際行為產生）
 
+> 2026-12-30：Legacy PHP（`api/*.php`、`sheets_api_handler.php`）已移除，下文相關段落僅供歷史參考；`/api/*.php` 路徑由 Workers 相容路由處理。
+
 本文件以程式碼為唯一依據（Workers/Legacy PHP/前端/Supabase Edge Functions），不參考舊有說明內容。涵蓋：
 - 架構與運行環境
 - 資料模型（Google Sheets 映射）

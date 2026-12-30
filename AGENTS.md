@@ -9,7 +9,7 @@
 | 前端 Dashboard | `src/App.tsx`、`src/routes/adminRoutes.tsx`、`src/services/`、`src/components/` | React 18＋TypeScript＋Vite 7（`@vitejs/plugin-react-swc`）＋Tailwind CSS v4＋shadcn/ui（Radix UI）；React Context 管認證，ErrorBoundary 包裝應用。 |
 | Pages 代理層 | `functions/api/[[path]].ts` | 生產環境透過 service binding `env.ADMIN_API` 將 `/api` 轉發至 Workers API。 |
 | Workers API | `sheet-order-api/src/`、`sheet-order-api/wrangler.jsonc` | Hono＋chanfana（OpenAPI）；使用 KV（`CACHE_KV`）、D1（`CATALOG_DB`）、R2（`PRODUCT_IMAGES`）；支援現代化 REST 與 PHP 相容端點。 |
-| 傳統 PHP 端點 | `api/` | Google Sheets 整合用舊 PHP 端點；調整前先核對 `src/services/`。注意：後台 Worker 也會呼叫前台倉庫 `D:\xampp\htdocs\lopokao\api\`（如 `order_reconciliation.php`），那是另一份程式，兩邊不可混為同一份。 |
+| PHP 相容路由 | `sheet-order-api/src/index.ts` | 舊 PHP 檔（`api/*.php`、`sheets_api_handler.php`）因無身分驗證已於 2026-12-30 移除，勿還原；`/api/*.php` 路徑現由 Worker 處理並驗證身分。注意：後台 Worker 會呼叫前台倉庫 `D:\xampp\htdocs\lopokao\api\`（如 `order_reconciliation.php`），那份仍在使用。 |
 
 ### API 路由、代理與資料流
 - **同源 `/api` 統一入口**：前端皆經 `src/services/adminApi.ts` 的 `adminFetch`（強制 `credentials: 'same-origin'`，拒絕外部 `://` URL；瀏覽器端無自動降級 PHP 邏輯）。本地開發由 `vite.config.ts` 綁定 `127.0.0.1:8080`（`strictPort: true`、`cors: false`、`allowedHosts: ['localhost', '127.0.0.1']`），將 `/api` 直接代理至本地 Workers（`http://127.0.0.1:5714`，`changeOrigin: false`）。
@@ -56,5 +56,6 @@
 
 - **Cloudflare Workers 審查**：確認 CORS 僅允許白名單內的 Origin，Worker 綁定僅授予必要權限，回應與日誌不得洩漏 Secret；D1／SQL 查詢須以參數綁定外部輸入，不得直接拼接。
 - `.env`、`.env.*`（`.env.example` 除外）、`.dev.vars*`、`service-account-key*.json` 與私鑰檔皆含敏感資料，不得讀取其內容或提交入版控。
+- 正式試算表 ID 只存於正式 Worker 的 secret `GOOGLE_SHEET_ID`，不得寫回 `wrangler.jsonc` 或其他版控檔案；`wrangler.jsonc` 內的 `TEST_SHEET_ID` 為隔離測試表。
 - `CLAUDE.local.md` 與 `.claude/settings.local.json` 屬本機覆蓋設定，已列於 `.gitignore`，不提交入版控。
 - 單檔維持在 500 行以內；修改前先閱讀呼叫端與對應測試。
