@@ -27,30 +27,13 @@
 - **發布檢查（根目錄）**：`npm run test:release`、`npm run release:preflight`（部署前確認；勿未經要求執行 `release:production`）。
 - **Workers（先 `cd sheet-order-api`）**：`npm run dev`（`wrangler dev --local`，port `5714`）、`npm run cf-typegen`、`npm run deploy:check`、`npm run test:security`、`npm run test:security-next`、`npm run test:catalog`、`npm run test:product-images`（勿未經要求執行 `npm run deploy`）。
 - **本機 Vitest × SWC 繞過做法**：本機 `@swc/core`／`@vitejs/plugin-react-swc` 原生模組會因 `AppData\Local` DACL 觸發 `ERR_SWC_NATIVE_CACHE`（`tsc` 不受影響）。跑 vitest 時暫建不含 `react-swc` 外掛的設定檔（保留 alias、jsdom、setupFiles，加 `esbuild: { jsx: 'automatic' }`），以 `npx vitest run --config <暫存檔>` 執行，測完刪除。
-- **Windows／PowerShell**：PowerShell 7 中後一步依賴前一步成功用 `&&`，彼此獨立才用 `;`；測試替代 port 用 `8082` 或 `5714`；不用 `curl`。
 
-## 分派流程
+## 分派與審查
 
-使用者已明確且長期要求：凡符合下列門檻，主會話必須分派，視同使用者每次都已明確要求。主會話負責規劃、拆分、分派、閱讀摘要與最終簽核。
+分派門檻、角色與流程依各工具的全域規則，本專案只補：
 
-| 條件 | 角色 | Claude Code CLI | Antigravity CLI |
-|---|---|---|---|
-| 搜尋未知位置，或涉及超過 3 個檔案 | explorer | `explorer` 子代理（Haiku；機械任務傳 `effort: low`） | 主會話依同流程執行（只讀探查） |
-| 修改程式碼（優先） | fixer-gemini | 經 Cospan（agy）呼叫 Gemini 改檔（見 [CLAUDE.md](CLAUDE.md)「分派流程」） | 主會話依同流程執行 |
-| 修改程式碼（備援：同時有兩件獨立修補，或 fixer-gemini 忙碌） | fixer-claude | `fixer` 子代理（Sonnet） | 同上 |
-| 修補完成後 | checker | 經 Cospan（agy）交給 Gemini 審查；不可用時改用 `checker` 子代理 | 主會話審查 diff 並核對驗證結果 |
-
-- 例外：單一檔案、已知位置、5 行內的修改，主會話自己處理；純指令文件修改不需分派。
-- 沒有可分派對象時，主會話依同一標準流程自己完成每一步，不可省略審查步驟。
-- 子代理沿用全域 `~/.claude/agents/` 定義，禁止呼叫 Cospan／agy 或轉派其他代理。
-
-標準流程：
-1. explorer：盤點相關程式碼，回傳只含結論的精簡摘要，每項附 `檔案:行號`。
-2. fixer：重現問題 → 找第一個出錯位置 → 最小修補 → 重跑原始重現與一個回歸檢查，回報改動與理由（fixer-gemini 不能執行指令，這兩步由主會話做）。
-3. checker：讀 `git diff`、核對所有呼叫端，附上驗證結果：前端改動跑 `npm run type-check`、`npm run lint` 與 vitest；`sheet-order-api/` 改動另跑對應的 `npm run test:*`。結論為「通過」或「有回歸風險」並附證據。
-4. 主會話簽核：核對 checker 附的證據後才交付或提交；判定「有回歸風險」時不提交。推送 `main` 會觸發 Pages 自動部署，動到 Workers 時須先部署 Worker 再推送。
-
-分派訊息須包含專案路徑、目標、可改的檔案範圍、已知線索（`檔案:行號`）、完成標準；被分派者看不到其他對話，訊息要能單獨看懂。被分派者只做被分派的部分，不再轉派、不提交或推送 git、不執行部署（`npm run deploy`、`release:production`）或寫入 Google Sheets 的指令；做不到或需要擴大範圍時停下回報主會話。
+- 驗證：前端改動跑 `npm run type-check`、`npm run lint` 與 vitest（依上方 SWC 做法）；`sheet-order-api/` 改動另跑對應的 `npm run test:*`。審查時一併附上結果。
+- 被分派者不執行部署（`npm run deploy`、`release:production`）或寫入 Google Sheets 的指令。
 
 ## 資料與安全邊界
 
